@@ -470,8 +470,9 @@ export const SLIDES: SlideDefinition[] = [
     partIndex: 0,
     partLabel: 'Mở đề',
     sealLabel: 'MỞ ĐỀ',
+    // Chỉnh chữ slide bìa trực tiếp tại đây: tách tự động quanh “Bệ phóng” hay “Lực cản”
     title:
-      'Công nghệ số và mạng xã hội – "Bệ phóng" hay "Lực cản" đối với hành trình gìn giữ bản sắc văn hóa dân tộc của người trẻ?',
+      'Công nghệ số và mạng xã hội – “Bệ phóng” hay “Lực cản” đối với hành trình gìn giữ bản sắc văn hóa dân tộc của người trẻ?',
     subtitle: 'Tiết Nói và Nghe – Ngữ văn 12 | Nhóm 1',
     videoUrl: '',
     stepsCount: 0,
@@ -1065,8 +1066,39 @@ export const SLIDES: SlideDefinition[] = [
       'Slide giới thiệu thành viên dùng lưới chân dung riêng — bấm trực tiếp từng ảnh tròn hoặc vào Công cụ → Hình ảnh để tải ảnh thành viên.'
   },
   {
-    id: 'ket-thuc',
+    id: 'video-ket',
+    hidden: false,
     number: 15,
+    shortName: 'Video kết',
+    partIndex: 5,
+    partLabel: 'PHẦN 5',
+    sealLabel: 'VIDEO KẾT',
+    title: 'Video kết thúc',
+    subtitle: 'Tiết Nói và Nghe – Ngữ văn 12 | Nhóm 1',
+    videoUrl: '',
+    videoFit: 'contain',
+    autoAdvanceOnEnd: false,
+    skipIfNoVideo: false,
+    stepsCount: 0,
+    stepPreviews: [],
+    transitionType: 'morph-cover',
+    transitionMode: 'fade-through',
+    effects: {
+      disabled: false,
+      parallax: false,
+      speed: 'medium'
+    },
+    speakerNotes: '(Phát video kết thúc)',
+    verificationNotes: '',
+    defaultImageLayout: 'none',
+    allowedImageLayouts: ['none'],
+    imageFrameSlotIds: [],
+    imageLayoutLockedReason:
+      'Slide video kết thúc phát toàn màn hình 16:9 — bấm khung hoặc mở Công cụ → Hình ảnh để gắn video.'
+  },
+  {
+    id: 'ket-thuc',
+    number: 16,
     shortName: 'Cảm ơn',
     partIndex: 5,
     partLabel: 'PHẦN 5',
@@ -1178,6 +1210,16 @@ export const SLIDE_PAIR_TRANSITIONS: Record<string, SlidePairTransitionConfig> =
     effect: 'fade-through',
     durationMs: 300,
     label: 'Mờ qua'
+  },
+  'thanh-vien->video-ket': {
+    effect: 'tron-dong-mo',
+    durationMs: 900,
+    label: 'Trống đồng mở'
+  },
+  'video-ket->ket-thuc': {
+    effect: 'toi-dan-tron-moc',
+    durationMs: 1300,
+    label: 'Video tối dần – Trống mọc'
   },
   'thanh-vien->ket-thuc': {
     effect: 'sunrise-drum',

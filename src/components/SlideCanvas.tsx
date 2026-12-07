@@ -42,8 +42,9 @@ import { SlideImageLayoutShell } from './SlideImageLayoutFrames';
 import { BookPhotoFrame } from './ImageSlot';
 import { CoverSlideS1 } from './CoverSlideS1';
 import { ClosingThankYouSlide } from './ClosingThankYouSlide';
+import { DigitalAccent } from './DigitalAccent';
 import { MembersSlide } from './MembersSlide';
-import { OpeningVideoSlide } from './OpeningVideoSlide';
+import { VideoSlide } from './VideoSlide';
 import { BronzeDrumHero, Decor, DecorSpaceStrip } from './Decor';
 import { HorizontalResultChart } from './ChartsPanel';
 import { EditableText } from './EditableText';
@@ -86,6 +87,7 @@ import {
   FIELD_CHAR_LIMITS,
   mergeSlideWithOverride,
   resolveEffectiveImageLayout,
+  resolveSlidesWithOverrides,
   snapPctToGrid
 } from '../utils/slideOverrides';
 import type {
@@ -100,6 +102,7 @@ import type {
   SlideCardContent,
   SlideCustomImageFrameSpec,
   SlideDefinition,
+  SlideId,
   SlideOverridePatch,
   SurveyResponseDoc
 } from '../types/survey';
@@ -110,7 +113,9 @@ interface SlideTransitionCustom {
   dir: 1 | -1;
   effect: PairTransitionEffectId;
   durationSec: number;
-  reduceMotion: boolean;
+  skipMotion: boolean;
+  motionScale: number;
+  clipPathSupported: boolean;
 }
 
 function hasInlineFormatting(fmt?: FormattedFieldValue): boolean {
@@ -437,6 +442,11 @@ const SlideContentInner: React.FC<{
   idPrefix?: string;
   skipHeavyIntro?: boolean;
   activePairEffect?: PairTransitionEffectId;
+  transitionDirection?: 1 | -1;
+  transitionMotionScale?: number;
+  skipSlideTransition?: boolean;
+  fromSlideId?: SlideId;
+  visibleSlides?: SlideDefinition[];
   viewerStaticPreview?: boolean;
   projectorVideoAudioBlocked?: boolean;
   onVideoAudioBlocked?: (blocked: boolean) => void;
@@ -466,6 +476,11 @@ const SlideContentInner: React.FC<{
   idPrefix,
   skipHeavyIntro = false,
   activePairEffect = 'fade-through',
+  transitionDirection = 1,
+  transitionMotionScale = 1,
+  skipSlideTransition = false,
+  fromSlideId,
+  visibleSlides,
   viewerStaticPreview = false,
   projectorVideoAudioBlocked = false,
   onVideoAudioBlocked,
@@ -481,6 +496,7 @@ const SlideContentInner: React.FC<{
   const isAnimatedSteps = viewerRole === 'projector' || (isViewer && viewerStepByStep);
   const reduceMotion = Boolean(prefersReduced || isDisabled || isEditing || (isViewer && !viewerStepByStep));
   const isProjector = isAnimatedSteps;
+  const digitalMotionActive = Boolean(isProjector && !reduceMotion && live.slide === def.number);
 
   const slide = def.number;
   const slideId = def.id;
@@ -941,15 +957,32 @@ const SlideContentInner: React.FC<{
   );
   const r1Agg = aggregateRound1(r1Visible);
 
-  // SLIDE Mở đầu — Video mở đầu
-  if (slideId === 'mo-dau') {
+  // SLIDE Mở đầu & SLIDE Video kết thúc — Video 16:9 dùng chung VideoSlide
+  if (slideId === 'mo-dau' || slideId === 'video-ket') {
+    const isNearVideoSlide = (() => {
+      if (visibleSlides && visibleSlides.length > 0) {
+        const myIdx = visibleSlides.findIndex((s) => s.id === slideId);
+        const curIdx = visibleSlides.findIndex((s) => s.number === live.slide);
+        if (myIdx !== -1 && curIdx !== -1) {
+          return Math.abs(myIdx - curIdx) <= 1;
+        }
+      }
+      return Math.abs(live.slide - def.number) <= 1;
+    })();
+    const restoreEndFrame = slideId === 'video-ket' && fromSlideId === 'ket-thuc';
+    const fadeAudioOnExit =
+      slideId === 'video-ket' &&
+      !skipSlideTransition &&
+      activePairEffect === 'toi-dan-tron-moc' &&
+      transitionDirection === 1;
+
     return (
-      <OpeningVideoSlide
+      <VideoSlide
         def={def}
         live={live}
         viewerRole={viewerRole}
         isActiveSlide={live.slide === def.number}
-        isNearOpening={live.slide <= 2}
+        isNearVideoSlide={isNearVideoSlide}
         isStaticThumbnail={viewerStaticPreview}
         isEditing={isEditing}
         reduceMotion={reduceMotion}
@@ -964,6 +997,8 @@ const SlideContentInner: React.FC<{
         onVideoTimeReport={onVideoTimeReport}
         onVideoEnded={onVideoEnded}
         onOpenVideoModal={onOpenVideoModal}
+        restoreEndFrame={restoreEndFrame}
+        fadeAudioOnExit={fadeAudioOnExit}
       />
     );
   }
@@ -983,6 +1018,7 @@ const SlideContentInner: React.FC<{
         isEditing={isEditing}
         reduceMotion={reduceMotion}
         skipHeavyIntro={skipHeavyIntro}
+        viewerStaticPreview={viewerStaticPreview}
         isActiveSlide={live.slide === def.number}
         parallaxTrigger={live.slide + (live.step || 0) * 0.5}
         hasRichTitle={hasRichTitle}
@@ -1226,43 +1262,56 @@ const SlideContentInner: React.FC<{
         >
           <Decor id="hinhTre" color="#5A3E2B" className="h-[440px]" />
         </div>
-        {/* Họa tiết lưới điểm ảnh & nút kết nối số giao thoa cùng trống đồng/tre */}
-        <svg
-          viewBox="0 0 360 120"
-          className="pointer-events-none absolute top-10 right-[110px] z-0 h-[100px] w-[300px] opacity-[0.14]"
-          fill="none"
-          aria-hidden="true"
-        >
-          <path
-            d="M 24 84 L 96 42 L 180 68 L 258 28 L 334 54"
-            stroke="#2F6F6B"
-            strokeWidth="2.2"
-            strokeDasharray="6 6"
-          />
-          <rect x="16" y="76" width="16" height="16" rx="3" fill="#2F6F6B" />
-          <rect x="88" y="34" width="16" height="16" rx="3" fill="#C8963E" />
-          <circle cx="180" cy="68" r="10" stroke="#B3261E" strokeWidth="2.5" fill="#F6EEDC" />
-          <rect x="250" y="20" width="16" height="16" rx="3" fill="#2F6F6B" />
-          <circle cx="334" cy="54" r="7" fill="#C8963E" />
-        </svg>
+        <div className="relative z-10 flex shrink-0 items-start justify-between gap-6">
+          <div className="min-w-0">
+            <RedSealStamp
+              label={renderEditable(
+                'sealLabel',
+                def.sealLabel,
+                FIELD_CHAR_LIMITS.sealLabel,
+                (p, f) => commitField('sealLabel', p, f),
+                { singleLine: true, allowFormat: false }
+              )}
+            />
+            <h2
+              style={{ fontSize: titlePx }}
+              className="font-display mt-2.5 leading-[1.08] font-extrabold text-[#1F1A17]"
+            >
+              {renderEditable('title', def.title, FIELD_CHAR_LIMITS.title, (p, f) => commitField('title', p, f))}
+            </h2>
+            <BrushUnderline className="mt-2.5 w-96" draw={!reduceMotion && isProjector} />
+          </div>
 
-        <div className="relative z-10 shrink-0">
-          <RedSealStamp
-            label={renderEditable(
-              'sealLabel',
-              def.sealLabel,
-              FIELD_CHAR_LIMITS.sealLabel,
-              (p, f) => commitField('sealLabel', p, f),
-              { singleLine: true, allowFormat: false }
-            )}
-          />
-          <h2
-            style={{ fontSize: titlePx }}
-            className="font-display mt-2.5 leading-[1.08] font-extrabold text-[#1F1A17]"
-          >
-            {renderEditable('title', def.title, FIELD_CHAR_LIMITS.title, (p, f) => commitField('title', p, f))}
-          </h2>
-          <BrushUnderline className="mt-2.5 w-96" draw={!reduceMotion && isProjector} />
+          {/* Chi tiết công nghệ số & mạng xã hội ở khoảng trống góc trên phải */}
+          <div className="flex shrink-0 items-center gap-6 pt-1">
+            <DigitalAccent
+              variant="elearning"
+              tone="jade"
+              labelText="ONLINE"
+              widthPx={118}
+              opacity={0.36}
+              active={digitalMotionActive}
+              reducedMotion={reduceMotion}
+            />
+            <DigitalAccent
+              variant="smartphone"
+              tone="gold"
+              widthPx={52}
+              opacity={0.38}
+              active={digitalMotionActive}
+              reducedMotion={reduceMotion}
+              delaySec={0.6}
+            />
+            <DigitalAccent
+              variant="post-card"
+              tone="jade"
+              widthPx={138}
+              opacity={0.36}
+              active={digitalMotionActive}
+              reducedMotion={reduceMotion}
+              delaySec={1.2}
+            />
+          </div>
         </div>
 
         {useIntegratedS2 && layout2 ? (
@@ -1354,24 +1403,56 @@ const SlideContentInner: React.FC<{
     };
 
     return wrapWithImageLayout(
-      <div className="flex h-full flex-col justify-between gap-3 px-[80px] pt-[56px] pb-[84px]">
-        <div className="shrink-0">
-          <RedSealStamp
-            label={renderEditable(
-              'sealLabel',
-              def.sealLabel,
-              FIELD_CHAR_LIMITS.sealLabel,
-              (p, f) => commitField('sealLabel', p, f),
-              { singleLine: true, allowFormat: false }
-            )}
-          />
-          <h2
-            style={{ fontSize: titlePx }}
-            className="font-display mt-3 leading-[1.1] font-extrabold text-[#1F1A17]"
-          >
-            {renderEditable('title', def.title, FIELD_CHAR_LIMITS.title, (p, f) => commitField('title', p, f))}
-          </h2>
-          <BrushUnderline className="mt-3 w-96" draw={!reduceMotion && isProjector} />
+      <div className="relative flex h-full flex-col justify-between gap-3 px-[80px] pt-[56px] pb-[84px]">
+        <div className="relative z-10 flex shrink-0 items-start justify-between gap-6">
+          <div className="min-w-0">
+            <RedSealStamp
+              label={renderEditable(
+                'sealLabel',
+                def.sealLabel,
+                FIELD_CHAR_LIMITS.sealLabel,
+                (p, f) => commitField('sealLabel', p, f),
+                { singleLine: true, allowFormat: false }
+              )}
+            />
+            <h2
+              style={{ fontSize: titlePx }}
+              className="font-display mt-3 leading-[1.1] font-extrabold text-[#1F1A17]"
+            >
+              {renderEditable('title', def.title, FIELD_CHAR_LIMITS.title, (p, f) => commitField('title', p, f))}
+            </h2>
+            <BrushUnderline className="mt-3 w-96" draw={!reduceMotion && isProjector} />
+          </div>
+
+          <div className="flex shrink-0 items-center gap-6 pt-1">
+            <DigitalAccent
+              variant="wifi"
+              tone="jade"
+              widthPx={58}
+              opacity={0.38}
+              active={digitalMotionActive}
+              reducedMotion={reduceMotion}
+            />
+            <DigitalAccent
+              variant="data-bars"
+              tone="gold"
+              widthPx={74}
+              opacity={0.38}
+              active={digitalMotionActive}
+              reducedMotion={reduceMotion}
+              delaySec={0.6}
+            />
+            <DigitalAccent
+              variant="label"
+              labelText="ONLINE"
+              tone="jade"
+              widthPx={96}
+              opacity={0.38}
+              active={digitalMotionActive}
+              reducedMotion={reduceMotion}
+              delaySec={1.1}
+            />
+          </div>
         </div>
 
         <DecorSpaceStrip id="dongSon2" color="#C8963E" className="h-[48px] w-full shrink-0 opacity-60" />
@@ -1461,6 +1542,7 @@ const SlideContentInner: React.FC<{
                               <span className="text-[152px] leading-[0.95]">
                                 <CountUpStat
                                   target={78}
+                                  durationMs={950}
                                   animate={isProjector && !reduceMotion}
                                   visible={stepReached}
                                 />
@@ -1478,6 +1560,7 @@ const SlideContentInner: React.FC<{
                                 ~
                                 <CountUpStat
                                   target={70}
+                                  durationMs={950}
                                   animate={isProjector && !reduceMotion}
                                   visible={stepReached}
                                 />
@@ -1494,6 +1577,7 @@ const SlideContentInner: React.FC<{
                               <span className="text-[152px] leading-[0.95]">
                                 <CountUpStat
                                   target={2}
+                                  durationMs={950}
                                   animate={isProjector && !reduceMotion}
                                   visible={stepReached}
                                 />
@@ -1544,14 +1628,21 @@ const SlideContentInner: React.FC<{
                 transition={
                   reduceMotion
                     ? { duration: MOTION_TOKENS.duration.reduced }
-                    : { duration: 0.6, ease: MORPH_EASE }
+                    : { duration: 0.9, ease: MORPH_EASE }
                 }
                 style={{ transformOrigin: 'left center' }}
                 className="h-full w-full rounded-full bg-gradient-to-r from-[#2F6F6B] to-[#C8963E]"
               />
             </div>
             <span className="tabular-nums font-display shrink-0 text-[38px] font-extrabold text-[#2F6F6B]">
-              ~80% dân số
+              ~
+              <CountUpStat
+                target={80}
+                durationMs={950}
+                animate={isProjector && !reduceMotion}
+                visible={step >= 1}
+              />
+              % dân số
             </span>
           </Reveal>
 
@@ -1750,15 +1841,45 @@ const SlideContentInner: React.FC<{
       <div className="flex h-full flex-col justify-between gap-3 px-[68px] pt-[46px] pb-[78px]">
         <div className="flex shrink-0 items-center justify-between gap-6">
           <div>
-            <RedSealStamp
-              label={renderEditable(
-                'sealLabel',
-                def.sealLabel,
-                FIELD_CHAR_LIMITS.sealLabel,
-                (p, f) => commitField('sealLabel', p, f),
-                { singleLine: true, allowFormat: false }
-              )}
-            />
+            <div className="flex flex-wrap items-center gap-3">
+              <RedSealStamp
+                label={renderEditable(
+                  'sealLabel',
+                  def.sealLabel,
+                  FIELD_CHAR_LIMITS.sealLabel,
+                  (p, f) => commitField('sealLabel', p, f),
+                  { singleLine: true, allowFormat: false }
+                )}
+              />
+              <DigitalAccent
+                variant="label"
+                labelText="SURVEY"
+                tone="jade"
+                widthPx={88}
+                opacity={0.38}
+                active={digitalMotionActive}
+                reducedMotion={reduceMotion}
+              />
+              <DigitalAccent
+                variant="label"
+                labelText="SOCIAL MEDIA ANALYTICS"
+                tone="gold"
+                widthPx={146}
+                opacity={0.38}
+                active={digitalMotionActive}
+                reducedMotion={reduceMotion}
+                delaySec={0.4}
+              />
+              <DigitalAccent
+                variant="data-bars"
+                tone="jade"
+                widthPx={56}
+                opacity={0.36}
+                active={digitalMotionActive}
+                reducedMotion={reduceMotion}
+                delaySec={0.8}
+              />
+            </div>
             <h2
               style={{ fontSize: titlePx }}
               className="font-display mt-1.5 leading-[1.08] font-extrabold text-[#1F1A17]"
@@ -1880,16 +2001,37 @@ const SlideContentInner: React.FC<{
         </div>
 
         <div className="relative z-10 flex shrink-0 items-start justify-between gap-6">
-          <div>
-            <RedSealStamp
-              label={renderEditable(
-                'sealLabel',
-                def.sealLabel,
-                FIELD_CHAR_LIMITS.sealLabel,
-                (p, f) => commitField('sealLabel', p, f),
-                { singleLine: true, allowFormat: false }
-              )}
-            />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-3">
+              <RedSealStamp
+                label={renderEditable(
+                  'sealLabel',
+                  def.sealLabel,
+                  FIELD_CHAR_LIMITS.sealLabel,
+                  (p, f) => commitField('sealLabel', p, f),
+                  { singleLine: true, allowFormat: false }
+                )}
+              />
+              <DigitalAccent
+                variant="label"
+                labelText="#VanHoaVietNam"
+                tone="jade"
+                widthPx={144}
+                opacity={0.4}
+                active={digitalMotionActive}
+                reducedMotion={reduceMotion}
+              />
+              <DigitalAccent
+                variant="label"
+                labelText="#BanSacDanToc"
+                tone="gold"
+                widthPx={140}
+                opacity={0.4}
+                active={digitalMotionActive}
+                reducedMotion={reduceMotion}
+                delaySec={0.4}
+              />
+            </div>
             <h2
               style={{ fontSize: titlePx }}
               className="font-display mt-2 leading-[1.08] font-extrabold text-[#2F6F6B]"
@@ -1903,7 +2045,19 @@ const SlideContentInner: React.FC<{
               className={useIntegratedS6 || compactS6 ? 'mt-1.5 h-[22px]' : 'mt-2 h-[30px]'}
             />
           </div>
-          <Decor id="hoaSenXanh" className="h-[88px] shrink-0 opacity-90" />
+          <div className="flex shrink-0 items-center gap-5">
+            <DigitalAccent
+              variant="video-post"
+              tone="jade"
+              widthPx={136}
+              opacity={0.38}
+              active={digitalMotionActive}
+              reducedMotion={reduceMotion}
+              delaySec={0.8}
+              className="shrink-0"
+            />
+            <Decor id="hoaSenXanh" className="h-[88px] shrink-0 opacity-90" />
+          </div>
         </div>
 
         <div
@@ -2178,23 +2332,57 @@ const SlideContentInner: React.FC<{
           <Decor id="mayCuon1" filter="saturate(1.1) brightness(0.9)" className="w-[170px]" />
         </div>
 
-        <div className="relative z-10 shrink-0">
-          <RedSealStamp
-            label={renderEditable(
-              'sealLabel',
-              def.sealLabel,
-              FIELD_CHAR_LIMITS.sealLabel,
-              (p, f) => commitField('sealLabel', p, f),
-              { singleLine: true, allowFormat: false }
-            )}
+        <div className="relative z-10 flex shrink-0 items-start justify-between gap-6">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-3">
+              <RedSealStamp
+                label={renderEditable(
+                  'sealLabel',
+                  def.sealLabel,
+                  FIELD_CHAR_LIMITS.sealLabel,
+                  (p, f) => commitField('sealLabel', p, f),
+                  { singleLine: true, allowFormat: false }
+                )}
+              />
+              <DigitalAccent
+                variant="label"
+                labelText="TIN SAI LỆCH"
+                tone="crimson"
+                widthPx={124}
+                opacity={0.38}
+                active={digitalMotionActive}
+                reducedMotion={reduceMotion}
+              />
+              <DigitalAccent
+                variant="comment-bubble"
+                tone="crimson"
+                widthPx={116}
+                opacity={0.34}
+                active={digitalMotionActive}
+                reducedMotion={reduceMotion}
+                delaySec={0.5}
+              />
+            </div>
+            <h2
+              style={{ fontSize: titlePx }}
+              className="font-display mt-2 leading-[1.08] font-extrabold text-[#B3261E]"
+            >
+              {renderEditable('title', def.title, FIELD_CHAR_LIMITS.title, (p, f) => commitField('title', p, f))}
+            </h2>
+            <BrushUnderline color="#B3261E" className="mt-2 w-96" draw={!reduceMotion && isProjector} />
+          </div>
+
+          <DigitalAccent
+            variant="fact-alert"
+            labelText="CẢNH BÁO"
+            tone="crimson"
+            widthPx={140}
+            opacity={0.36}
+            active={digitalMotionActive}
+            reducedMotion={reduceMotion}
+            delaySec={1.0}
+            className="mt-1 shrink-0"
           />
-          <h2
-            style={{ fontSize: titlePx }}
-            className="font-display mt-2 leading-[1.08] font-extrabold text-[#B3261E]"
-          >
-            {renderEditable('title', def.title, FIELD_CHAR_LIMITS.title, (p, f) => commitField('title', p, f))}
-          </h2>
-          <BrushUnderline color="#B3261E" className="mt-2 w-96" draw={!reduceMotion && isProjector} />
         </div>
 
         <div
@@ -2227,7 +2415,7 @@ const SlideContentInner: React.FC<{
                 key={card.id}
                 variants={{
                   initial: (c?: SlideTransitionCustom) =>
-                    c && !c.reduceMotion && c.effect === 'merge-columns' && c.dir === -1
+                    c && !c.skipMotion && c.effect === 'merge-columns' && c.dir === -1
                       ? {
                           scale: idx === 1 ? 0.65 : 0.76,
                           x: idx === 0 ? 110 : idx === 2 ? -110 : 0,
@@ -2241,18 +2429,22 @@ const SlideContentInner: React.FC<{
                     y: 0,
                     opacity: 1,
                     transition:
-                      c && !c.reduceMotion && c.effect === 'merge-columns' && c.dir === -1
-                        ? { delay: 0.14 + (idx === 1 ? 0.04 : 0), duration: 0.48, ease: MORPH_EASE }
+                      c && !c.skipMotion && c.effect === 'merge-columns' && c.dir === -1
+                        ? {
+                            delay: (0.14 + (idx === 1 ? 0.04 : 0)) * c.motionScale,
+                            duration: 0.48 * c.motionScale,
+                            ease: MORPH_EASE
+                          }
                         : { duration: 0.2 }
                   }),
                   exit: (c?: SlideTransitionCustom) =>
-                    c && !c.reduceMotion && c.effect === 'merge-columns' && c.dir === 1
+                    c && !c.skipMotion && c.effect === 'merge-columns' && c.dir === 1
                       ? {
                           scale: idx === 1 ? 0.65 : 0.76,
                           x: idx === 0 ? 110 : idx === 2 ? -110 : 0,
                           y: idx === 1 ? -16 : 0,
                           opacity: 0,
-                          transition: { duration: 0.34, ease: MORPH_EASE }
+                          transition: { duration: 0.34 * c.motionScale, ease: MORPH_EASE }
                         }
                       : { scale: 1, x: 0, y: 0, opacity: 1 }
                 }}
@@ -2528,7 +2720,7 @@ const SlideContentInner: React.FC<{
                 key={col.id}
                 variants={{
                   initial: (c?: SlideTransitionCustom) =>
-                    c && !c.reduceMotion && c.effect === 'merge-columns' && c.dir === 1
+                    c && !c.skipMotion && c.effect === 'merge-columns' && c.dir === 1
                       ? { scale: 0.78, x: isA ? -70 : 70, opacity: 0 }
                       : { scale: 1, x: 0, opacity: 1 },
                   animate: (c?: SlideTransitionCustom) => ({
@@ -2536,17 +2728,21 @@ const SlideContentInner: React.FC<{
                     x: 0,
                     opacity: 1,
                     transition:
-                      c && !c.reduceMotion && c.effect === 'merge-columns' && c.dir === 1
-                        ? { delay: 0.16 + idx * 0.06, duration: 0.48, ease: MORPH_EASE }
+                      c && !c.skipMotion && c.effect === 'merge-columns' && c.dir === 1
+                        ? {
+                            delay: (0.16 + idx * 0.06) * c.motionScale,
+                            duration: 0.48 * c.motionScale,
+                            ease: MORPH_EASE
+                          }
                         : { duration: 0.2 }
                   }),
                   exit: (c?: SlideTransitionCustom) =>
-                    c && !c.reduceMotion && c.effect === 'merge-columns' && c.dir === -1
+                    c && !c.skipMotion && c.effect === 'merge-columns' && c.dir === -1
                       ? {
                           scale: 0.78,
                           x: isA ? -70 : 70,
                           opacity: 0,
-                          transition: { duration: 0.34, ease: MORPH_EASE }
+                          transition: { duration: 0.34 * c.motionScale, ease: MORPH_EASE }
                         }
                       : { scale: 1, x: 0, opacity: 1 }
                 }}
@@ -2787,22 +2983,56 @@ const SlideContentInner: React.FC<{
         </div>
 
         <div className="relative z-10 shrink-0">
-          <RedSealStamp
-            label={renderEditable(
-              'sealLabel',
-              def.sealLabel,
-              FIELD_CHAR_LIMITS.sealLabel,
-              (p, f) => commitField('sealLabel', p, f),
-              { singleLine: true, allowFormat: false }
-            )}
-          />
-          <h2
-            style={{ fontSize: titlePx }}
-            className="font-display mt-2.5 leading-[1.1] font-extrabold text-[#1F1A17]"
-          >
-            {renderEditable('title', def.title, FIELD_CHAR_LIMITS.title, (p, f) => commitField('title', p, f))}
-          </h2>
-          <BrushUnderline className="mt-2.5 w-96" draw={!reduceMotion && isProjector} />
+          <div className="flex items-start justify-between gap-6">
+            <div className="min-w-0">
+              <RedSealStamp
+                label={renderEditable(
+                  'sealLabel',
+                  def.sealLabel,
+                  FIELD_CHAR_LIMITS.sealLabel,
+                  (p, f) => commitField('sealLabel', p, f),
+                  { singleLine: true, allowFormat: false }
+                )}
+              />
+              <h2
+                style={{ fontSize: titlePx }}
+                className="font-display mt-2.5 leading-[1.1] font-extrabold text-[#1F1A17]"
+              >
+                {renderEditable('title', def.title, FIELD_CHAR_LIMITS.title, (p, f) => commitField('title', p, f))}
+              </h2>
+              <BrushUnderline className="mt-2.5 w-96" draw={!reduceMotion && isProjector} />
+            </div>
+
+            {/* Chi tiết kiểm chứng/tìm kiếm/chia sẻ ở lề trên phải (không chồng thẻ và ô ảnh) */}
+            <div className="flex shrink-0 items-center gap-5 pt-1">
+              <DigitalAccent
+                variant="share"
+                tone="crimson"
+                widthPx={54}
+                opacity={0.34}
+                active={digitalMotionActive}
+                reducedMotion={reduceMotion}
+                delaySec={1.1}
+              />
+              <DigitalAccent
+                variant="search"
+                tone="gold"
+                widthPx={56}
+                opacity={0.38}
+                active={digitalMotionActive}
+                reducedMotion={reduceMotion}
+                delaySec={0.6}
+              />
+              <DigitalAccent
+                variant="smartphone"
+                tone="jade"
+                widthPx={50}
+                opacity={0.36}
+                active={digitalMotionActive}
+                reducedMotion={reduceMotion}
+              />
+            </div>
+          </div>
           <DecorSpaceStrip id="dongSon2" color="#C8963E" className="mt-2.5 h-[30px] w-full shrink-0 opacity-65" />
         </div>
 
@@ -3016,28 +3246,31 @@ const SlideContentInner: React.FC<{
             <BrushUnderline className="mt-2.5 w-96" draw={!reduceMotion && isProjector} />
           </div>
 
-          {/* 3 điểm nút kết nối (Gia đình – Nhà trường – Người trẻ số) hòa với nét vàng đồng */}
-          <svg
-            viewBox="0 0 260 110"
-            className="pointer-events-none mt-2 hidden h-[96px] w-[240px] shrink-0 opacity-[0.22] sm:block"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M 38 78 Q 130 16 222 72"
-              stroke="#C8963E"
-              strokeWidth="2.5"
-              strokeDasharray="6 5"
-            />
-            <path d="M 38 78 L 130 34 L 222 72" stroke="#2F6F6B" strokeWidth="2" />
-            <circle cx="38" cy="78" r="14" fill="#FBF8F1" stroke="#C8963E" strokeWidth="2.5" />
-            <circle cx="38" cy="78" r="5" fill="#C8963E" />
-            <circle cx="130" cy="34" r="16" fill="#FBF8F1" stroke="#2F6F6B" strokeWidth="2.5" />
-            <circle cx="130" cy="34" r="6" fill="#2F6F6B" />
-            <circle cx="222" cy="72" r="14" fill="#FBF8F1" stroke="#B3261E" strokeWidth="2.5" />
-            <circle cx="222" cy="72" r="5" fill="#B3261E" />
-          </svg>
+          {/* 3 điểm nút kết nối số Gia đình – Nhà trường – Bản thân với điểm sáng chạy dọc */}
+          <DigitalAccent
+            variant="tri-connect"
+            widthPx={240}
+            heightPx={96}
+            opacity={0.38}
+            active={digitalMotionActive}
+            reducedMotion={reduceMotion}
+            className="mt-2 hidden shrink-0 sm:block"
+          />
         </div>
+
+        {/* Đường mạch kết nối ngang chạy sau khe giữa 3 trụ cột Gia đình – Nhà trường – Bản thân */}
+        <DigitalAccent
+          variant="circuit"
+          orientation="horizontal"
+          tone="gold"
+          widthPx={1360}
+          heightPx={48}
+          opacity={0.32}
+          active={digitalMotionActive}
+          reducedMotion={reduceMotion}
+          delaySec={0.5}
+          className="absolute top-[56%] left-1/2 z-[1] -translate-x-1/2 -translate-y-1/2"
+        />
 
         <div
           className={`relative z-10 grid flex-1 items-stretch ${
@@ -3309,6 +3542,12 @@ const SlideContentInner: React.FC<{
   }
 
   if (slideId === 'ket-thuc') {
+    const closingEntranceDelayMs =
+      !skipSlideTransition &&
+      activePairEffect === 'toi-dan-tron-moc' &&
+      transitionDirection === 1
+        ? Math.round(650 * transitionMotionScale)
+        : 0;
     return (
       <ClosingThankYouSlide
         key={`${live.slide}-${viewerRole}-${viewerStaticPreview ? 'static' : 'live'}`}
@@ -3322,6 +3561,7 @@ const SlideContentInner: React.FC<{
         isEditing={isEditing}
         prefersReducedMotion={Boolean(prefersReduced)}
         isSlideDisabled={isDisabled}
+        entranceDelayMs={closingEntranceDelayMs}
         titleMaxLen={FIELD_CHAR_LIMITS.title}
         subtitleMaxLen={FIELD_CHAR_LIMITS.subtitle}
         bottomLineMaxLen={FIELD_CHAR_LIMITS.bottomLine}
@@ -3345,20 +3585,20 @@ const SlideContentInner: React.FC<{
       <motion.div
         variants={{
           initial: (c?: SlideTransitionCustom) =>
-            c && !c.reduceMotion && c.effect === 'return-drum' && c.dir === 1
+            c && !c.skipMotion && c.effect === 'return-drum' && c.dir === 1
               ? { scale: 0.78, opacity: 0 }
               : { scale: 1, opacity: 0.12 },
           animate: (c?: SlideTransitionCustom) => ({
             scale: 1,
             opacity: 0.12,
             transition:
-              c && !c.reduceMotion && c.effect === 'return-drum' && c.dir === 1
-                ? { delay: 0.14, duration: 0.45, ease: MORPH_EASE }
+              c && !c.skipMotion && c.effect === 'return-drum' && c.dir === 1
+                ? { delay: 0.14 * c.motionScale, duration: 0.45 * c.motionScale, ease: MORPH_EASE }
                 : { duration: 0.2 }
           }),
           exit: (c?: SlideTransitionCustom) =>
-            c && !c.reduceMotion && c.effect === 'return-drum' && c.dir === -1
-              ? { scale: 0.78, opacity: 0, transition: { duration: 0.32, ease: MORPH_EASE } }
+            c && !c.skipMotion && c.effect === 'return-drum' && c.dir === -1
+              ? { scale: 0.78, opacity: 0, transition: { duration: 0.32 * c.motionScale, ease: MORPH_EASE } }
               : { scale: 1, opacity: 0 }
         }}
         className="pointer-events-none absolute -top-16 -right-16 z-0"
@@ -3367,18 +3607,53 @@ const SlideContentInner: React.FC<{
         <BronzeDrumHero className="h-[380px] w-[380px]" spin={false} />
       </motion.div>
 
+      {/* Vài đường mạch vàng đồng & điểm sáng kết nối nhẹ cho slide kết phần 5 */}
+      <DigitalAccent
+        variant="circuit"
+        orientation="stepped"
+        dark
+        widthPx={260}
+        heightPx={64}
+        opacity={0.38}
+        active={digitalMotionActive}
+        reducedMotion={reduceMotion}
+        className="absolute top-[52px] right-[320px] z-[1]"
+      />
+      <DigitalAccent
+        variant="pixels"
+        dark
+        widthPx={56}
+        opacity={0.36}
+        active={digitalMotionActive}
+        reducedMotion={reduceMotion}
+        delaySec={0.6}
+        className="absolute top-[340px] left-[18px] z-[1]"
+      />
+      <DigitalAccent
+        variant="circuit"
+        orientation="vertical"
+        dark
+        widthPx={52}
+        heightPx={200}
+        opacity={0.38}
+        active={digitalMotionActive}
+        reducedMotion={reduceMotion}
+        delaySec={1.1}
+        className="absolute right-[18px] bottom-[210px] z-[1]"
+      />
+
       <motion.div
         variants={{
           initial: (c?: SlideTransitionCustom) =>
-            c && !c.reduceMotion && c.effect === 'return-drum' && c.dir === 1
+            c && !c.skipMotion && c.effect === 'return-drum' && c.dir === 1
               ? { opacity: 0, y: 14 }
               : { opacity: 1, y: 0 },
           animate: (c?: SlideTransitionCustom) => ({
             opacity: 1,
             y: 0,
             transition:
-              c && !c.reduceMotion && c.effect === 'return-drum' && c.dir === 1
-                ? { delay: 0.2, duration: 0.38, ease: MORPH_EASE }
+              c && !c.skipMotion && c.effect === 'return-drum' && c.dir === 1
+                ? { delay: 0.2 * c.motionScale, duration: 0.38 * c.motionScale, ease: MORPH_EASE }
                 : { duration: 0.2 }
           }),
           exit: { opacity: 0, transition: { duration: 0.25 } }
@@ -3624,6 +3899,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
     const isEditing = Boolean(editMode && viewerRole === 'console');
     const isDisabled = Boolean(def.effects?.disabled);
     const reduceMotion = Boolean(prefersReduced || isDisabled || isEditing);
+    const skipSlideTransition = Boolean(isEditing || isDisabled || viewerStaticPreview);
+    const motionScale = prefersReduced ? 0.6 : 1;
 
     const transitionStateRef = useRef<{
       from: number;
@@ -3696,8 +3973,9 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
       preloadSlideImages(assets);
     }, [assets]);
 
+    const resolvedSlidesList = resolveSlidesWithOverrides(SLIDES, overrides);
     const visibleSlides = getVisibleSlides(
-      SLIDES,
+      resolvedSlidesList,
       viewerRole === 'viewer' ? 'viewer' : 'present'
     );
 
@@ -3717,10 +3995,12 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
       }
     }, [live.slide, baseDef.id, visibleSlides, overrides, assets]);
 
+    const fromSlideId = SLIDES.find((s) => s.number === fromSlide)?.id;
     const isDarkSlide =
       baseDef.id === 'mo-dau' ||
       baseDef.id === 'qr-khao-sat' ||
       baseDef.id === 'y-nghia' ||
+      baseDef.id === 'video-ket' ||
       baseDef.id === 'ket-thuc';
     const tone: 'paper' | 'jade' | 'dusk' | 'dark' = isDarkSlide
       ? 'dark'
@@ -3732,114 +4012,222 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
 
     const idPrefix = viewerRole === 'projector' ? 'proj' : undefined;
     const pairTransition = getSlidePairTransition(fromSlide, toSlide, visibleSlides);
-    const activeEffect: PairTransitionEffectId = reduceMotion ? 'fade-through' : pairTransition.effect;
-    const activeDurationSec = reduceMotion
-      ? MOTION_TOKENS.duration.reduced
-      : Math.min(0.7, pairTransition.durationMs / 1000);
+    const clipPathSupported =
+      typeof CSS !== 'undefined' && typeof CSS.supports === 'function'
+        ? CSS.supports('clip-path', 'circle(50% at 50% 50%)')
+        : true;
+    const activeEffect: PairTransitionEffectId = skipSlideTransition
+      ? 'mo-qua'
+      : pairTransition.effect === 'tron-dong-mo' && !clipPathSupported
+        ? 'mo-qua'
+        : pairTransition.effect;
+    const rawDurationMs =
+      pairTransition.effect === 'tron-dong-mo' || pairTransition.effect === 'toi-dan-tron-moc'
+        ? activeEffect === 'mo-qua'
+          ? 500
+          : pairTransition.durationMs
+        : Math.min(700, pairTransition.durationMs);
+    const activeDurationSec = skipSlideTransition
+      ? 0.2
+      : Number(((rawDurationMs * motionScale) / 1000).toFixed(3));
 
     const transitionCustom: SlideTransitionCustom = {
       dir: direction,
       effect: activeEffect,
       durationSec: activeDurationSec,
-      reduceMotion
+      skipMotion: skipSlideTransition,
+      motionScale,
+      clipPathSupported
     };
+
+    const drumRevealEase = [0.45, 0, 0.55, 1] as const;
 
     const slideVariants = {
       initial: (c: SlideTransitionCustom) => {
-        if (c.reduceMotion) return { opacity: 0 };
+        if (c.skipMotion) return { opacity: 1, zIndex: 10 };
         switch (c.effect) {
           case 'push-horizontal':
-            return { x: c.dir * 320, opacity: 0 };
+            return { x: c.dir * 320, opacity: 0, zIndex: 10 };
           case 'return-drum':
-            return c.dir === 1 ? { opacity: 0 } : { scale: 0.94, opacity: 0 };
+            return c.dir === 1 ? { opacity: 0, zIndex: 10 } : { scale: 0.94, opacity: 0, zIndex: 10 };
+          case 'tron-dong-mo':
+            if (c.dir === 1) {
+              return c.clipPathSupported
+                ? { clipPath: 'circle(0% at 50% 50%)', opacity: 1, zIndex: 11 }
+                : { opacity: 0, zIndex: 11 };
+            }
+            return { opacity: 0, zIndex: 9 };
+          case 'toi-dan-tron-moc':
+            return { opacity: 0, zIndex: 10 };
           case 'drum-ripple':
           case 'open-light':
           case 'tone-morph':
           case 'merge-columns':
           case 'sunrise-drum':
+          case 'mo-qua':
           case 'fade-through':
           default:
-            return { opacity: 0 };
+            return { opacity: 0, zIndex: 10 };
         }
       },
       animate: (c: SlideTransitionCustom) => {
-        if (c.reduceMotion) {
+        const s = c.motionScale;
+        if (c.skipMotion) {
           return {
             opacity: 1,
             x: 0,
             scale: 1,
-            transition: { duration: MOTION_TOKENS.duration.reduced }
+            zIndex: 10,
+            transition: { duration: 0.15 }
           };
+        }
+        if (c.effect === 'tron-dong-mo') {
+          if (c.dir === 1) {
+            return c.clipPathSupported
+              ? {
+                  clipPath: 'circle(85% at 50% 50%)',
+                  opacity: 1,
+                  x: 0,
+                  scale: 1,
+                  zIndex: 11,
+                  transition: { duration: 0.9 * s, ease: drumRevealEase }
+                }
+              : {
+                  opacity: 1,
+                  x: 0,
+                  scale: 1,
+                  zIndex: 11,
+                  transition: { duration: 0.5 * s, ease: MORPH_EASE }
+                };
+          }
+          return {
+            opacity: 1,
+            x: 0,
+            scale: 1,
+            zIndex: 9,
+            transition: { duration: 0.55 * s, ease: drumRevealEase }
+          };
+        }
+        if (c.effect === 'toi-dan-tron-moc') {
+          return c.dir === 1
+            ? {
+                opacity: 1,
+                x: 0,
+                scale: 1,
+                zIndex: 10,
+                transition: { duration: 0.65 * s, delay: 0.65 * s, ease: MORPH_EASE }
+              }
+            : {
+                opacity: 1,
+                x: 0,
+                scale: 1,
+                zIndex: 10,
+                transition: { duration: 0.6 * s, delay: 0.15 * s, ease: MORPH_EASE }
+              };
         }
         const delay =
           c.effect === 'drum-ripple' && c.dir === 1
-            ? 0.22
+            ? 0.22 * s
             : c.effect === 'open-light' && c.dir === 1
-              ? 0.14
+              ? 0.14 * s
               : c.effect === 'return-drum' && c.dir === -1
-                ? 0.12
+                ? 0.12 * s
                 : 0;
         const dur =
           c.effect === 'tone-morph'
-            ? 0.3
+            ? 0.3 * s
             : c.effect === 'sunrise-drum'
-              ? Math.min(0.68, c.durationSec)
-              : Math.max(0.22, c.durationSec - delay);
+              ? Math.min(0.68 * s, c.durationSec)
+              : Math.max(0.2 * s, c.durationSec - delay);
         return {
           opacity: 1,
           x: 0,
           scale: 1,
+          zIndex: 10,
           transition: { duration: dur, delay, ease: MORPH_EASE }
         };
       },
       exit: (c: SlideTransitionCustom) => {
-        if (c.reduceMotion) {
-          return { opacity: 0, transition: { duration: MOTION_TOKENS.duration.reduced } };
+        const s = c.motionScale;
+        if (c.skipMotion) {
+          return { opacity: 0, zIndex: 10, transition: { duration: 0.15 } };
         }
         switch (c.effect) {
           case 'push-horizontal':
             return {
               x: -c.dir * 320,
               opacity: 0,
-              transition: { duration: Math.min(0.48, c.durationSec), ease: MORPH_EASE }
+              zIndex: 10,
+              transition: { duration: Math.min(0.48 * s, c.durationSec), ease: MORPH_EASE }
             };
           case 'drum-ripple':
             return {
               opacity: 0,
+              zIndex: 10,
               transition: {
-                duration: 0.36,
-                delay: c.dir === 1 ? 0.12 : 0,
+                duration: 0.36 * s,
+                delay: c.dir === 1 ? 0.12 * s : 0,
                 ease: MORPH_EASE
               }
             };
           case 'open-light':
             return {
               opacity: 0,
-              transition: { duration: 0.36, ease: MORPH_EASE }
+              zIndex: 10,
+              transition: { duration: 0.36 * s, ease: MORPH_EASE }
             };
           case 'tone-morph':
             return {
               opacity: 0,
-              transition: { duration: 0.3, ease: MORPH_EASE }
+              zIndex: 10,
+              transition: { duration: 0.3 * s, ease: MORPH_EASE }
             };
           case 'merge-columns':
             return {
               opacity: 0,
-              transition: { duration: 0.36, delay: 0.04, ease: MORPH_EASE }
+              zIndex: 10,
+              transition: { duration: 0.36 * s, delay: 0.04 * s, ease: MORPH_EASE }
             };
           case 'return-drum':
             return c.dir === 1
-              ? { scale: 0.88, opacity: 0, transition: { duration: 0.42, ease: MORPH_EASE } }
-              : { opacity: 0, transition: { duration: 0.36, ease: MORPH_EASE } };
+              ? { scale: 0.88, opacity: 0, zIndex: 10, transition: { duration: 0.42 * s, ease: MORPH_EASE } }
+              : { opacity: 0, zIndex: 10, transition: { duration: 0.36 * s, ease: MORPH_EASE } };
+          case 'tron-dong-mo':
+            if (c.dir === 1) {
+              return {
+                opacity: 0,
+                zIndex: 9,
+                transition: { duration: 0.55 * s, delay: 0.15 * s, ease: MORPH_EASE }
+              };
+            }
+            return c.clipPathSupported
+              ? {
+                  clipPath: ['circle(85% at 50% 50%)', 'circle(0% at 50% 50%)'],
+                  opacity: [1, 1, 0],
+                  zIndex: 12,
+                  transition: { duration: 0.9 * s, times: [0, 0.92, 1], ease: drumRevealEase }
+                }
+              : {
+                  opacity: 0,
+                  zIndex: 12,
+                  transition: { duration: 0.5 * s, ease: MORPH_EASE }
+                };
+          case 'toi-dan-tron-moc':
+            return c.dir === 1
+              ? { opacity: 0, zIndex: 10, transition: { duration: 0.5 * s, ease: MORPH_EASE } }
+              : { opacity: 0, zIndex: 10, transition: { duration: 0.55 * s, ease: MORPH_EASE } };
           case 'sunrise-drum':
             return {
               opacity: 0,
-              transition: { duration: 0.45, ease: MORPH_EASE }
+              zIndex: 10,
+              transition: { duration: 0.45 * s, ease: MORPH_EASE }
             };
+          case 'mo-qua':
           case 'fade-through':
           default:
             return {
               opacity: 0,
+              zIndex: 10,
               transition: { duration: c.durationSec, ease: MORPH_EASE }
             };
         }
@@ -3866,6 +4254,11 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
       onSnapGuideChange: setSnapGuides,
       skipHeavyIntro: skipS1Intro,
       activePairEffect: activeEffect,
+      transitionDirection: direction,
+      transitionMotionScale: motionScale,
+      skipSlideTransition,
+      fromSlideId,
+      visibleSlides,
       viewerStaticPreview,
       projectorVideoAudioBlocked,
       onVideoAudioBlocked,
@@ -3881,9 +4274,13 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
       </div>
     );
 
-    const introHasVideo =
+    const isIntroVideoBlackStage =
       baseDef.id === 'mo-dau' &&
       (parseVideoSource(def.videoUrl).kind !== 'none' || Boolean(def.hasLocalVideo));
+    const useBlackBackdrop =
+      isIntroVideoBlackStage ||
+      baseDef.id === 'video-ket' ||
+      (!skipSlideTransition && activeEffect === 'toi-dan-tron-moc');
 
     return (
       <div
@@ -3896,14 +4293,14 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
         className={`relative h-full w-full ${
           baseDef.id === 'ket-thuc' ? 'overflow-visible' : 'overflow-hidden'
         } transition-colors duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-          introHasVideo
+          useBlackBackdrop
             ? 'bg-black text-[#F6EEDC]'
             : isDarkSlide
               ? 'bg-[#1F1A17] text-[#F6EEDC]'
               : 'bg-[#F6EEDC] text-[#1F1A17]'
         }`}
       >
-        {!introHasVideo && baseDef.id !== 'ket-thuc' && (
+        {!useBlackBackdrop && baseDef.id !== 'ket-thuc' && (
           <PaperGrainAndVignette dark={isDarkSlide} tone={tone} showCornerMotif={false} />
         )}
 
@@ -3921,13 +4318,14 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
             baseDef.id !== 'dinh-huong' &&
             baseDef.id !== 'cung-dong-hanh' &&
             baseDef.id !== 'y-nghia' &&
+            baseDef.id !== 'video-ket' &&
             baseDef.id !== 'ket-thuc' && (
               <WaterWaveFooter dark={isDarkSlide} />
             )}
         </ParallaxLayer>
 
-        {/* Creative circular morph overlays for drum-ripple (S1↔S2), open-light (S5↔S6), return-drum (S10↔S11) */}
-        {viewerRole === 'projector' && !reduceMotion && transitionSeq > 0 && (
+        {/* Creative circular morph overlays for drum-ripple, open-light, return-drum, and tron-dong-mo */}
+        {!skipSlideTransition && transitionSeq > 0 && (
           <div className="pointer-events-none absolute inset-0 z-[15] overflow-hidden" aria-hidden="true">
             {activeEffect === 'drum-ripple' && (
               <motion.div
@@ -3944,8 +4342,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
                 }
                 transition={
                   direction === 1
-                    ? { duration: 0.68, times: [0, 0.62, 1], ease: MORPH_EASE }
-                    : { duration: 0.62, ease: MORPH_EASE }
+                    ? { duration: 0.68 * motionScale, times: [0, 0.62, 1], ease: MORPH_EASE }
+                    : { duration: 0.62 * motionScale, ease: MORPH_EASE }
                 }
                 style={{
                   left: 1575,
@@ -3975,8 +4373,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
                 }
                 transition={
                   direction === 1
-                    ? { duration: 0.64, times: [0, 0.6, 1], ease: MORPH_EASE }
-                    : { duration: 0.58, ease: MORPH_EASE }
+                    ? { duration: 0.64 * motionScale, times: [0, 0.6, 1], ease: MORPH_EASE }
+                    : { duration: 0.58 * motionScale, ease: MORPH_EASE }
                 }
                 style={{
                   left: 0,
@@ -4006,7 +4404,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
                     ? { scale: 0.04, opacity: 0 }
                     : { scale: 1, opacity: 0 }
                 }
-                transition={{ duration: 0.58, ease: MORPH_EASE }}
+                transition={{ duration: 0.58 * motionScale, ease: MORPH_EASE }}
                 style={{
                   left: 960,
                   top: 540,
@@ -4019,53 +4417,123 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
                 className="absolute rounded-full border-[6px] border-[#C8963E]/60 bg-[#F6EEDC]/30"
               />
             )}
+
+            {activeEffect === 'tron-dong-mo' && clipPathSupported && (
+              <>
+                <motion.div
+                  key={`trongdongmo-${transitionSeq}`}
+                  initial={
+                    direction === 1
+                      ? { scale: 0.015, opacity: 0.94 }
+                      : { scale: 1, opacity: 0.88 }
+                  }
+                  animate={
+                    direction === 1
+                      ? { scale: 1, opacity: [0.94, 0.96, 0] }
+                      : { scale: 0.015, opacity: [0.88, 0.92, 0] }
+                  }
+                  transition={{ duration: 0.9 * motionScale, times: [0, 0.82, 1], ease: drumRevealEase }}
+                  style={{
+                    left: 960,
+                    top: 540,
+                    width: 3264,
+                    height: 3264,
+                    marginLeft: -1632,
+                    marginTop: -1632,
+                    willChange: 'transform, opacity'
+                  }}
+                  className="absolute flex items-center justify-center"
+                >
+                  <svg viewBox="0 0 1000 1000" className="h-full w-full overflow-visible">
+                    <circle
+                      cx="500"
+                      cy="500"
+                      r="496"
+                      fill="none"
+                      stroke="#C8963E"
+                      strokeWidth="4"
+                      strokeOpacity="0.95"
+                    />
+                    <circle
+                      cx="500"
+                      cy="500"
+                      r="486"
+                      fill="none"
+                      stroke="#F3D38C"
+                      strokeWidth="2.5"
+                      strokeDasharray="16 10"
+                      strokeOpacity="0.78"
+                    />
+                    <circle
+                      cx="500"
+                      cy="500"
+                      r="474"
+                      fill="none"
+                      stroke="#C8963E"
+                      strokeWidth="1.8"
+                      strokeDasharray="6 14"
+                      strokeOpacity="0.55"
+                    />
+                  </svg>
+                </motion.div>
+
+                {direction === 1 && (
+                  <motion.div
+                    key={`trongdongsheen-${transitionSeq}`}
+                    initial={{ x: '-115%', opacity: 0 }}
+                    animate={{ x: '115%', opacity: [0, 0.72, 0] }}
+                    transition={{
+                      delay: 0.56 * motionScale,
+                      duration: 0.34 * motionScale,
+                      times: [0, 0.45, 1],
+                      ease: 'easeOut'
+                    }}
+                    style={{
+                      mixBlendMode: 'screen',
+                      background:
+                        'linear-gradient(115deg, rgba(255,240,194,0) 34%, rgba(255,228,154,0.36) 50%, rgba(255,240,194,0) 66%)',
+                      willChange: 'transform, opacity'
+                    }}
+                    className="absolute inset-0"
+                  />
+                )}
+              </>
+            )}
           </div>
         )}
 
         <SlideAnimationSafetyBoundary fallback={fallbackStatic}>
-          {viewerRole === 'console' ? (
-            <div ref={stageContentRef} className="relative z-10 h-full w-full">
-              <SlideContentInner {...sharedInnerProps} viewerRole="console" />
+          {skipSlideTransition ? (
+            <div
+              ref={stageContentRef}
+              key={`${viewerRole}-${live.slide}`}
+              className="relative z-10 h-full w-full"
+            >
+              <SlideContentInner
+                {...sharedInnerProps}
+                viewerRole={viewerRole}
+                isEditing={isEditing}
+                idPrefix={idPrefix}
+              />
             </div>
-          ) : viewerRole === 'viewer' ? (
-            viewerStaticPreview || prefersReduced ? (
-              <div
-                ref={stageContentRef}
-                key={live.slide}
-                className="relative z-10 h-full w-full"
-              >
-                <SlideContentInner
-                  {...sharedInnerProps}
-                  viewerRole="viewer"
-                  isEditing={false}
-                />
-              </div>
-            ) : (
-              <AnimatePresence initial={false}>
+          ) : viewerRole === 'projector' ? (
+            <LayoutGroup id="projector-morph-group">
+              <AnimatePresence initial={false} custom={transitionCustom}>
                 <motion.div
                   ref={stageContentRef}
                   key={live.slide}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1, transition: { duration: 0.25, ease: MORPH_EASE } }}
-                  exit={{ opacity: 0, transition: { duration: 0.25, ease: MORPH_EASE } }}
-                  style={{ willChange: 'opacity' }}
-                  className="absolute inset-0 z-10 h-full w-full"
-                >
-                  <SlideContentInner
-                    {...sharedInnerProps}
-                    viewerRole="viewer"
-                    isEditing={false}
-                  />
-                </motion.div>
-              </AnimatePresence>
-            )
-          ) : (
-            <LayoutGroup id="projector-morph-group">
-              {reduceMotion ? (
-                <div
-                  ref={stageContentRef}
-                  key={live.slide}
-                  className="animate-reduced-fade relative z-10 h-full w-full"
+                  custom={transitionCustom}
+                  variants={slideVariants}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
+                  style={{
+                    willChange:
+                      activeEffect === 'tron-dong-mo'
+                        ? 'transform, opacity, clip-path'
+                        : 'transform, opacity'
+                  }}
+                  className="absolute inset-0 h-full w-full"
                 >
                   <SlideContentInner
                     {...sharedInnerProps}
@@ -4073,46 +4541,53 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
                     isEditing={false}
                     idPrefix={idPrefix}
                   />
-                </div>
-              ) : (
-                <AnimatePresence initial={false} custom={transitionCustom}>
-                  <motion.div
-                    ref={stageContentRef}
-                    key={live.slide}
-                    custom={transitionCustom}
-                    variants={slideVariants}
-                    initial="initial"
-                    animate="animate"
-                    exit="exit"
-                    style={{ willChange: 'transform, opacity' }}
-                    className="absolute inset-0 z-10 h-full w-full"
-                  >
-                    <SlideContentInner
-                      {...sharedInnerProps}
-                      viewerRole="projector"
-                      isEditing={false}
-                      idPrefix={idPrefix}
-                    />
-                  </motion.div>
-                </AnimatePresence>
-              )}
+                </motion.div>
+              </AnimatePresence>
 
-              {baseDef.id !== 'mo-dau' && baseDef.id !== 'ket-thuc' && (
-                <FivePartTracker
-                  activePart={def.partIndex}
-                  dark={isDarkSlide}
-                  idPrefix={idPrefix}
-                  isCover={baseDef.id === 'bia'}
-                  skipCoverIntro={skipS1Intro}
-                  isProjector={true}
-                />
-              )}
+              {baseDef.id !== 'mo-dau' &&
+                baseDef.id !== 'video-ket' &&
+                baseDef.id !== 'ket-thuc' && (
+                  <FivePartTracker
+                    activePart={def.partIndex}
+                    dark={isDarkSlide}
+                    idPrefix={idPrefix}
+                    isCover={baseDef.id === 'bia'}
+                    skipCoverIntro={skipS1Intro}
+                    isProjector={true}
+                  />
+                )}
             </LayoutGroup>
+          ) : (
+            <AnimatePresence initial={false} custom={transitionCustom}>
+              <motion.div
+                ref={stageContentRef}
+                key={live.slide}
+                custom={transitionCustom}
+                variants={slideVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                style={{
+                  willChange:
+                    activeEffect === 'tron-dong-mo'
+                      ? 'transform, opacity, clip-path'
+                      : 'transform, opacity'
+                }}
+                className="absolute inset-0 h-full w-full"
+              >
+                <SlideContentInner
+                  {...sharedInnerProps}
+                  viewerRole={viewerRole}
+                  isEditing={false}
+                />
+              </motion.div>
+            </AnimatePresence>
           )}
         </SlideAnimationSafetyBoundary>
 
         {(viewerRole === 'console' || viewerRole === 'viewer') &&
           baseDef.id !== 'mo-dau' &&
+          baseDef.id !== 'video-ket' &&
           baseDef.id !== 'ket-thuc' && (
             <FivePartTracker
               activePart={def.partIndex}

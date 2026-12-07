@@ -21,9 +21,12 @@ import {
   CLOSING_SEQUENCE_TOTAL_MS,
   type ClosingSlideLiveStatus
 } from './ClosingThankYouSlide';
+import type { CoverSlideLiveStatus } from './CoverSlideS1';
 import { PROJECTOR_PRESENCE_CHANNEL, PROJECTOR_PRESENCE_KEY } from './ProjectorView';
 import { ToolsDrawer } from './ToolsDrawer';
-import { SLIDES } from '../content/slides';
+import { ExportPptxButton } from './ExportPptxButton';
+import { VideoModal } from './VideoModal';
+import { SLIDES, getSlidePairTransition } from '../content/slides';
 import { DEFAULT_LIVE_STATE, surveyStore, type SyncBackendMode } from '../services/surveyStore';
 import {
   calculateStageScale,
@@ -53,6 +56,7 @@ import type {
   LivePresentationState,
   PresentationOverrides,
   SharedAssetSlotId,
+  SlideOverridePatch,
   SurveyResponseDoc
 } from '../types/survey';
 
@@ -93,6 +97,7 @@ const MiniatureSlideFrame = React.memo<{
   assets: Partial<Record<SharedAssetSlotId, ImageAssetRecord>>;
   laserMode?: boolean;
   viewerStaticPreview?: boolean;
+  onFrameClick?: () => void;
   onLaserMove?: (x: number, y: number) => void;
   onLaserLeave?: () => void;
   onVideoMetaReady?: (durationSec: number) => void;
@@ -105,6 +110,7 @@ const MiniatureSlideFrame = React.memo<{
   assets,
   laserMode = false,
   viewerStaticPreview = false,
+  onFrameClick,
   onLaserMove,
   onLaserLeave,
   onVideoMetaReady,
@@ -113,6 +119,7 @@ const MiniatureSlideFrame = React.memo<{
 }) => {
   const outerRef = useRef<HTMLDivElement | null>(null);
   const stageBoxRef = useRef<HTMLDivElement | null>(null);
+  const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const [scale, setScale] = useState(0.2);
 
   useEffect(() => {
@@ -148,15 +155,31 @@ const MiniatureSlideFrame = React.memo<{
     >
       <div
         ref={stageBoxRef}
+        onPointerDown={(e) => {
+          pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
+        }}
+        onPointerUp={(e) => {
+          const down = pointerDownPosRef.current;
+          pointerDownPosRef.current = null;
+          if (!laserMode && onFrameClick && down) {
+            const dist = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+            if (dist < 8) {
+              onFrameClick();
+            }
+          }
+        }}
         onPointerMove={handlePointerMove}
         onPointerLeave={() => {
+          pointerDownPosRef.current = null;
           if (laserMode && onLaserLeave) onLaserLeave();
         }}
         style={{ width: scaledW, height: scaledH }}
         className={`relative shrink-0 overflow-hidden rounded-xl border bg-[#1F1A17] shadow-xs ${
           laserMode
             ? 'cursor-crosshair border-[#C8963E]/45 ring-2 ring-[#B3261E]'
-            : 'border-[#C8963E]/45'
+            : onFrameClick
+              ? 'cursor-pointer border-[#C8963E]/65 hover:ring-2 hover:ring-[#C8963E]/60'
+              : 'border-[#C8963E]/45'
         }`}
       >
         <div
@@ -240,6 +263,14 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
     cloudsTotal: 10,
     cloudsVisible: 0
   });
+  const [coverLiveStatus, setCoverLiveStatus] = useState<CoverSlideLiveStatus>({
+    role: 'console',
+    running: false,
+    phoneActive: false,
+    iconsActive: 0,
+    fps: 0,
+    ts: 0
+  });
 
   // Projector presence status
   const [projectorLastSeen, setProjectorLastSeen] = useState<number | null>(() => {
@@ -252,6 +283,7 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
   // Simplified UI states (Tools drawer CLOSED by default)
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [consoleVideoModalOpen, setConsoleVideoModalOpen] = useState(false);
   const [notesFontSize, setNotesFontSize] = useState<number>(readInitialNotesFont);
   const [showTimer, setShowTimer] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -270,6 +302,7 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
   const fontDebounceRef = useRef<number | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const closingWritingDoneRef = useRef(false);
+  const lastVideoEndSecRef = useRef<Record<number, number>>({});
   const [closingSequenceDone, setClosingSequenceDone] = useState(false);
 
   const resolvedSlides = useMemo(
@@ -307,20 +340,21 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
   const currentIdxRaw = presentSlides.findIndex((s) => s.number === displayLive.slide);
   const currentIdx = currentIdxRaw >= 0 ? currentIdxRaw : 0;
   const currentDef = presentSlides[currentIdx] ?? resolvedSlides[0];
-  const hasOpeningVideo = Boolean(
-    currentDef.id === 'mo-dau' &&
+  const isVideoSlide = currentDef.id === 'mo-dau' || currentDef.id === 'video-ket';
+  const hasActiveVideo = Boolean(
+    isVideoSlide &&
       (parseVideoSource(currentDef.videoUrl).kind !== 'none' || currentDef.hasLocalVideo)
   );
 
   useEffect(() => {
-    if (currentDef.id !== 'mo-dau') {
+    if (!isVideoSlide) {
       setVideoCurrentSec(0);
       setVideoEnded(false);
       setSeekDraft(null);
     } else if (!displayLive.videoPlaying && seekDraft === null) {
       setVideoCurrentSec(displayLive.videoTimeSec ?? 0);
     }
-  }, [currentDef.id, displayLive.videoPlaying, displayLive.videoTimeSec, seekDraft]);
+  }, [isVideoSlide, displayLive.videoPlaying, displayLive.videoTimeSec, seekDraft]);
 
   // Track ~7.04s closing calligraphy + flourish + 2 closing lines sequence so first Next finishes immediately
   useEffect(() => {
@@ -379,6 +413,45 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
 
     return () => {
       window.removeEventListener('closing-slide-status', onCustom);
+      ch?.close();
+    };
+  }, [currentDef.id]);
+
+  // Listen for live cover phone / icon / FPS status exclusively on slide 'bia'
+  useEffect(() => {
+    if (currentDef.id !== 'bia') return;
+    const acceptStatus = (detail: CoverSlideLiveStatus | null | undefined) => {
+      if (!detail) return;
+      setCoverLiveStatus((prev) => {
+        if (
+          prev.role === 'projector' &&
+          detail.role !== 'projector' &&
+          Date.now() - prev.ts < 2500
+        ) {
+          return prev;
+        }
+        return detail;
+      });
+    };
+
+    const onCustom = (e: Event) => {
+      const ce = e as CustomEvent<CoverSlideLiveStatus>;
+      acceptStatus(ce.detail);
+    };
+    window.addEventListener('cover-slide-status', onCustom);
+
+    let ch: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        ch = new BroadcastChannel('cover-slide-status');
+        ch.onmessage = (ev) => acceptStatus(ev.data as CoverSlideLiveStatus);
+      }
+    } catch {
+      ch = null;
+    }
+
+    return () => {
+      window.removeEventListener('cover-slide-status', onCustom);
       ch?.close();
     };
   }, [currentDef.id]);
@@ -471,6 +544,22 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
     window.location.hash = '#/dieu-hanh/sua';
   }, []);
 
+  const handleSaveConsoleVideoPatch = useCallback(
+    (patch: Partial<SlideOverridePatch>) => {
+      const targetNum = currentDef.number;
+      const existing = activeOverrides.slides?.[targetNum] ?? {};
+      void surveyStore.saveOverrides({
+        ...activeOverrides,
+        slides: {
+          ...activeOverrides.slides,
+          [targetNum]: { ...existing, ...patch }
+        },
+        updatedAtMs: Date.now()
+      });
+    },
+    [activeOverrides, currentDef.number]
+  );
+
   const applyOptimisticPatch = useCallback((patch: Partial<LivePresentationState>) => {
     const nextOptimistic: LivePresentationState = {
       ...liveRef.current,
@@ -516,17 +605,30 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
         surveyStore.getServerNowMs(),
         resolvedSlides
       );
+      const prevDef = resolvedSlides.find((s) => s.number === current.slide);
+      const nextDefTarget = resolvedSlides.find((s) => s.number === nextSlide);
+      const returningToClosingVideo =
+        slideChanged &&
+        prevDef?.id === 'ket-thuc' &&
+        nextDefTarget?.id === 'video-ket';
+      const restoredEndSec = returningToClosingVideo
+        ? (lastVideoEndSecRef.current[nextSlide] ??
+          (nextDefTarget?.localVideoMeta?.durationSec
+            ? Math.max(0, nextDefTarget.localVideoMeta.durationSec - 0.04)
+            : 0))
+        : 0;
+
       const stopVideoPatch: Partial<LivePresentationState> = slideChanged
         ? {
             videoPlaying: false,
-            videoTimeSec: 0,
+            videoTimeSec: Number(Math.max(0, restoredEndSec).toFixed(2)),
             videoAnchorMs: 0,
             videoCommandSeq: (current.videoCommandSeq ?? 0) + 1
           }
         : {};
       if (slideChanged) {
-        setVideoEnded(false);
-        setVideoCurrentSec(0);
+        setVideoEnded(returningToClosingVideo && restoredEndSec > 0);
+        setVideoCurrentSec(restoredEndSec);
         setSeekDraft(null);
       }
       applyOptimisticPatch({
@@ -768,7 +870,18 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
     const cur = liveRef.current;
     setVideoEnded(true);
     const endPos = videoDurationSec > 0 ? videoDurationSec : videoCurrentSec;
-    if (endPos > 0) setVideoCurrentSec(endPos);
+    if (endPos > 0) {
+      lastVideoEndSecRef.current[cur.slide] = endPos;
+      setVideoCurrentSec(endPos);
+    }
+    const activeDef = presentSlides.find((s) => s.number === cur.slide);
+    if (activeDef?.id === 'video-ket' && activeDef.autoAdvanceOnEnd) {
+      const next = advanceSlideOrStep(cur.slide, cur.step, presentSlides);
+      if (next.slide !== cur.slide) {
+        applySlideAndStep(next.slide, next.step);
+        return;
+      }
+    }
     if (cur.videoPlaying) {
       applyOptimisticPatch({
         videoPlaying: false,
@@ -776,7 +889,7 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
         videoAnchorMs: 0
       });
     }
-  }, [applyOptimisticPatch, videoCurrentSec, videoDurationSec]);
+  }, [applyOptimisticPatch, applySlideAndStep, presentSlides, videoCurrentSec, videoDurationSec]);
 
   // Keyboard shortcuts when unlocked
   useEffect(() => {
@@ -827,13 +940,13 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
         return;
       }
 
-      if (currentDef.id === 'mo-dau' && hasOpeningVideo && (e.key === 'p' || e.key === 'P')) {
+      if (isVideoSlide && hasActiveVideo && (e.key === 'p' || e.key === 'P')) {
         e.preventDefault();
         handleVideoTogglePlay();
         return;
       }
 
-      if (currentDef.id === 'mo-dau' && hasOpeningVideo && (e.key === 'm' || e.key === 'M')) {
+      if (isVideoSlide && hasActiveVideo && (e.key === 'm' || e.key === 'M')) {
         e.preventDefault();
         handleVideoToggleMute();
         return;
@@ -871,8 +984,8 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
     unlocked,
     shortcutsOpen,
     drawerOpen,
-    currentDef.id,
-    hasOpeningVideo,
+    isVideoSlide,
+    hasActiveVideo,
     handleVideoTogglePlay,
     handleVideoToggleMute,
     handleNext,
@@ -899,6 +1012,13 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
   };
 
   const nextDef = presentSlides[currentIdx + 1] ?? null;
+  const nextPairTransition = nextDef
+    ? getSlidePairTransition(currentDef.id, nextDef.id, presentSlides)
+    : null;
+  const showTransitionInspector =
+    currentDef.id === 'thanh-vien' ||
+    currentDef.id === 'video-ket' ||
+    currentDef.id === 'ket-thuc';
   const nextSlideLive = useMemo<LivePresentationState | null>(() => {
     if (!nextDef) return null;
     return {
@@ -1076,6 +1196,15 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
             <span>Chỉnh sửa (E)</span>
           </button>
 
+          <ExportPptxButton
+            live={displayLive}
+            overrides={activeOverrides}
+            assets={assets}
+            responses={responses}
+            variant="toolbar"
+            testId="console-export-pptx-btn"
+          />
+
           <button
             type="button"
             onClick={() => setShortcutsOpen(true)}
@@ -1192,6 +1321,11 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
                 responses={responses}
                 assets={assets}
                 laserMode={laserMode}
+                onFrameClick={
+                  currentDef.id === 'video-ket' && !hasActiveVideo
+                    ? () => setConsoleVideoModalOpen(true)
+                    : undefined
+                }
                 onLaserMove={handleLaserMove}
                 onLaserLeave={handleLaserLeave}
                 onVideoMetaReady={(dur) => setVideoDurationSec(dur)}
@@ -1202,13 +1336,13 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
               />
             </div>
 
-            {currentDef.id === 'mo-dau' && (
+            {isVideoSlide && (
               <div
                 onPointerDown={(e) => e.stopPropagation()}
                 onPointerUp={(e) => e.stopPropagation()}
                 className="mt-2 shrink-0"
               >
-                {hasOpeningVideo ? (
+                {hasActiveVideo ? (
                   <div
                     data-testid="console-video-controls"
                     className="space-y-1.5 rounded-xl border border-[#C8963E]/55 bg-[#FBF8F1] px-3 py-2 text-xs text-[#1F1A17]"
@@ -1355,6 +1489,28 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
                       </button>
                     </div>
                   </div>
+                ) : currentDef.id === 'video-ket' ? (
+                  <div
+                    data-testid="console-closing-video-empty-warning"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C8963E] bg-[#FEF3C7] px-3 py-2 text-xs font-bold text-[#92400E]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setConsoleVideoModalOpen(true)}
+                      className="flex items-center gap-1.5 text-left hover:underline"
+                    >
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-[#B45309]" />
+                      <span>Chưa có video: bấm vào khung video để gắn</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="console-attach-closing-video-btn"
+                      onClick={() => setConsoleVideoModalOpen(true)}
+                      className="rounded-lg bg-[#2F6F6B] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#245956]"
+                    >
+                      Gắn video
+                    </button>
+                  </div>
                 ) : (
                   <div className="flex items-center justify-between rounded-xl border border-dashed border-[#C8963E]/55 bg-[#FBF8F1] px-3 py-1.5 text-[11px] font-semibold text-[#7C2D12]">
                     <span>Chưa gắn video mở đầu.</span>
@@ -1367,6 +1523,17 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
                     </button>
                   </div>
                 )}
+              </div>
+            )}
+
+            {currentDef.id === 'bia' && (
+              <div
+                data-testid="console-cover-live-status"
+                className="mt-2 shrink-0 rounded-xl border border-[#C8963E]/55 bg-[#FBF8F1] px-3 py-1.5 text-[11px] font-medium tabular-nums text-[#7C2D12]/85"
+              >
+                {`Hiệu ứng bìa: ${coverLiveStatus.running ? 'đang chạy' : 'tạm dừng'} | Điện thoại: ${
+                  coverLiveStatus.phoneActive ? 'trôi + nghiêng' : 'đứng yên'
+                } | Icon: ${coverLiveStatus.iconsActive}/6 | fps: ${coverLiveStatus.fps}`}
               </div>
             )}
 
@@ -1405,6 +1572,46 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
                 </div>
               </div>
             )}
+
+            {showTransitionInspector && (
+              <div
+                onPointerDown={(e) => e.stopPropagation()}
+                onPointerUp={(e) => e.stopPropagation()}
+                data-testid="console-transition-inspector"
+                className="mt-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C8963E]/55 bg-[#FBF8F1] px-3 py-1.5 text-[11px] font-semibold text-[#5A3A22]"
+              >
+                <span>
+                  Chuyển cảnh kế tiếp:{' '}
+                  <strong className="text-[#1F1A17]">
+                    {nextPairTransition ? nextPairTransition.label : 'Không có'}
+                  </strong>{' '}
+                  | Slide kế:{' '}
+                  <strong className="font-mono text-[#2F6F6B]">
+                    {nextDef ? nextDef.id : '—'}
+                  </strong>
+                </span>
+                {currentDef.id === 'thanh-vien' && (
+                  <button
+                    type="button"
+                    data-testid="console-test-closing-video-transition-btn"
+                    onClick={() => {
+                      const target =
+                        presentSlides.find((s) => s.id === 'video-ket') ??
+                        resolvedSlides.find((s) => s.id === 'video-ket');
+                      if (target) {
+                        applySlideAndStep(
+                          target.number,
+                          getInitialStepForSlide(target.number, presentSlides)
+                        );
+                      }
+                    }}
+                    className="rounded-lg bg-[#2F6F6B] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#245956]"
+                  >
+                    ▶ Thử chuyển cảnh sang Video kết
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Smaller Next Slide Preview */}
@@ -1417,7 +1624,7 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
               </span>
               {nextDef && (
                 <span className="text-[11px] font-semibold text-[#1F1A17]/55">
-                  {nextDef.transitionMode ?? 'morph'}
+                  {nextPairTransition?.label ?? nextDef.transitionMode ?? 'morph'}
                 </span>
               )}
             </div>
@@ -1594,6 +1801,7 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
         live={displayLive}
         overrides={activeOverrides}
         assets={assets}
+        responses={responses}
         r1RealCount={r1RealCount}
         r1FakeCount={r1FakeCount}
         projectorConnected={projectorConnected}
@@ -1652,8 +1860,8 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
               {[
                 ['→ / Space / PageDown', 'Tiến 1 bước hoặc qua slide kế tiếp'],
                 ['← / PageUp', 'Lùi 1 bước hoặc về slide trước'],
-                ['P (slide Mở đầu)', 'Phát / tạm dừng video mở đầu'],
-                ['M (slide Mở đầu)', 'Tắt / bật tiếng video mở đầu'],
+                ['P (slide Video)', 'Phát / tạm dừng video trên slide video'],
+                ['M (slide Video)', 'Tắt / bật tiếng video trên slide video'],
                 ['1 – 5', 'Nhấn mạnh thẻ tương ứng trên slide'],
                 ['0 hoặc Esc', 'Bỏ nhấn mạnh (hoặc đóng hộp thoại đang mở)'],
                 ['B', 'Bật / tắt màn hình đen'],
@@ -1673,6 +1881,14 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
             </ul>
           </div>
         </div>
+      )}
+      {isVideoSlide && (
+        <VideoModal
+          open={consoleVideoModalOpen}
+          onClose={() => setConsoleVideoModalOpen(false)}
+          def={currentDef}
+          onSavePatch={handleSaveConsoleVideoPatch}
+        />
       )}
     </div>
   );

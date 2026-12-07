@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
+import type { VideoSlotKey } from '../types/survey';
 
 const VIDEO_DB_NAME = 'nv12_presentation_video_v1';
 const VIDEO_DB_VERSION = 1;
 const VIDEO_STORE_NAME = 'opening_video';
-const OPENING_VIDEO_KEY = 'mo-dau';
+const OPENING_VIDEO_KEY: VideoSlotKey = 'mo-dau';
 const VIDEO_CHANNEL_NAME = 'nv12_local_opening_video_channel_v1';
 
-export interface LocalOpeningVideoRecord {
-  id: 'mo-dau';
+export type { VideoSlotKey };
+
+export interface LocalVideoRecord {
+  id: VideoSlotKey;
   blob: Blob;
   fileName: string;
   mimeType: string;
@@ -16,6 +19,8 @@ export interface LocalOpeningVideoRecord {
   posterDataUrl?: string;
   updatedAt: number;
 }
+
+export type LocalOpeningVideoRecord = LocalVideoRecord;
 
 function openVideoDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -35,11 +40,11 @@ function openVideoDatabase(): Promise<IDBDatabase> {
   });
 }
 
-function broadcastVideoChange(): void {
+function broadcastVideoChange(key: VideoSlotKey): void {
   try {
     if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
       const ch = new BroadcastChannel(VIDEO_CHANNEL_NAME);
-      ch.postMessage({ type: 'video-updated', ts: Date.now() });
+      ch.postMessage({ type: 'video-updated', key, ts: Date.now() });
       ch.close();
     }
   } catch {
@@ -47,15 +52,15 @@ function broadcastVideoChange(): void {
   }
 }
 
-export async function getLocalOpeningVideo(): Promise<LocalOpeningVideoRecord | null> {
+export async function getLocalVideo(key: VideoSlotKey): Promise<LocalVideoRecord | null> {
   try {
     const db = await openVideoDatabase();
-    return await new Promise<LocalOpeningVideoRecord | null>((resolve, reject) => {
+    return await new Promise<LocalVideoRecord | null>((resolve, reject) => {
       const tx = db.transaction(VIDEO_STORE_NAME, 'readonly');
       const store = tx.objectStore(VIDEO_STORE_NAME);
-      const req = store.get(OPENING_VIDEO_KEY);
+      const req = store.get(key);
       req.onsuccess = () => {
-        const res = req.result as LocalOpeningVideoRecord | undefined;
+        const res = req.result as LocalVideoRecord | undefined;
         resolve(res && res.blob instanceof Blob ? res : null);
       };
       req.onerror = () => reject(req.error);
@@ -65,10 +70,11 @@ export async function getLocalOpeningVideo(): Promise<LocalOpeningVideoRecord | 
   }
 }
 
-export async function putLocalOpeningVideo(
-  record: Omit<LocalOpeningVideoRecord, 'id'>
-): Promise<LocalOpeningVideoRecord> {
-  const full: LocalOpeningVideoRecord = { ...record, id: OPENING_VIDEO_KEY };
+export async function putLocalVideo(
+  key: VideoSlotKey,
+  record: Omit<LocalVideoRecord, 'id'>
+): Promise<LocalVideoRecord> {
+  const full: LocalVideoRecord = { ...record, id: key };
   const db = await openVideoDatabase();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(VIDEO_STORE_NAME, 'readwrite');
@@ -77,28 +83,42 @@ export async function putLocalOpeningVideo(
     req.onsuccess = () => resolve();
     req.onerror = () => reject(req.error ?? new Error('Không thể lưu video vào IndexedDB.'));
   });
-  broadcastVideoChange();
+  broadcastVideoChange(key);
   return full;
 }
 
-export async function deleteLocalOpeningVideo(): Promise<void> {
+export async function deleteLocalVideo(key: VideoSlotKey): Promise<void> {
   try {
     const db = await openVideoDatabase();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(VIDEO_STORE_NAME, 'readwrite');
       const store = tx.objectStore(VIDEO_STORE_NAME);
-      const req = store.delete(OPENING_VIDEO_KEY);
+      const req = store.delete(key);
       req.onsuccess = () => resolve();
       req.onerror = () => reject(req.error);
     });
   } catch {
     // ignore
   }
-  broadcastVideoChange();
+  broadcastVideoChange(key);
+}
+
+export async function getLocalOpeningVideo(): Promise<LocalOpeningVideoRecord | null> {
+  return getLocalVideo(OPENING_VIDEO_KEY);
+}
+
+export async function putLocalOpeningVideo(
+  record: Omit<LocalOpeningVideoRecord, 'id'>
+): Promise<LocalOpeningVideoRecord> {
+  return putLocalVideo(OPENING_VIDEO_KEY, record);
+}
+
+export async function deleteLocalOpeningVideo(): Promise<void> {
+  return deleteLocalVideo(OPENING_VIDEO_KEY);
 }
 
 export interface LocalOpeningVideoHookState {
-  record: LocalOpeningVideoRecord | null;
+  record: LocalVideoRecord | null;
   objectUrl: string | null;
   loading: boolean;
 }
@@ -107,7 +127,10 @@ export interface LocalOpeningVideoHookState {
  * Loads the IndexedDB Blob & creates an ObjectURL ONLY while `enabled` is true.
  * Automatically revokes the ObjectURL when `enabled` turns false or on unmount.
  */
-export function useLocalOpeningVideo(enabled: boolean): LocalOpeningVideoHookState {
+export function useLocalVideo(
+  key: VideoSlotKey,
+  enabled: boolean
+): LocalOpeningVideoHookState {
   const [state, setState] = useState<LocalOpeningVideoHookState>({
     record: null,
     objectUrl: null,
@@ -131,7 +154,7 @@ export function useLocalOpeningVideo(enabled: boolean): LocalOpeningVideoHookSta
 
     const load = async () => {
       setState((prev) => ({ ...prev, loading: true }));
-      const rec = await getLocalOpeningVideo();
+      const rec = await getLocalVideo(key);
       if (cancelled) return;
       if (activeUrl) {
         URL.revokeObjectURL(activeUrl);
@@ -153,8 +176,11 @@ export function useLocalOpeningVideo(enabled: boolean): LocalOpeningVideoHookSta
     try {
       if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
         channel = new BroadcastChannel(VIDEO_CHANNEL_NAME);
-        channel.onmessage = () => {
-          if (!cancelled) void load();
+        channel.onmessage = (event) => {
+          const msg = event.data as { key?: VideoSlotKey } | null;
+          if (!cancelled && (!msg?.key || msg.key === key)) {
+            void load();
+          }
         };
       }
     } catch {
@@ -169,7 +195,11 @@ export function useLocalOpeningVideo(enabled: boolean): LocalOpeningVideoHookSta
         activeUrl = null;
       }
     };
-  }, [enabled]);
+  }, [key, enabled]);
 
   return state;
+}
+
+export function useLocalOpeningVideo(enabled: boolean): LocalOpeningVideoHookState {
+  return useLocalVideo(OPENING_VIDEO_KEY, enabled);
 }

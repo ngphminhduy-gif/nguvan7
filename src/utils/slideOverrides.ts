@@ -466,6 +466,8 @@ export function sanitizeSlideOverridePatch(raw: unknown): SlideOverridePatch {
   if (cleanPoster) patch.localVideoPoster = cleanPoster;
   const cleanMeta = sanitizeLocalVideoMeta(src.localVideoMeta);
   if (cleanMeta) patch.localVideoMeta = cleanMeta;
+  if (typeof src.autoAdvanceOnEnd === 'boolean') patch.autoAdvanceOnEnd = src.autoAdvanceOnEnd;
+  if (typeof src.skipIfNoVideo === 'boolean') patch.skipIfNoVideo = src.skipIfNoVideo;
   if (typeof src.bottomStripLabel === 'string') patch.bottomStripLabel = sanitizePlainText(src.bottomStripLabel, FIELD_CHAR_LIMITS.title);
   if (typeof src.chartTitle11 === 'string') patch.chartTitle11 = sanitizePlainText(src.chartTitle11, FIELD_CHAR_LIMITS.chartTitle);
   if (typeof src.commitSummaryPrefix11 === 'string') patch.commitSummaryPrefix11 = sanitizePlainText(src.commitSummaryPrefix11, FIELD_CHAR_LIMITS.chartTitle);

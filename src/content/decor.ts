@@ -422,8 +422,13 @@ export function getDecorUrlsForSlide(slideIdOrNumber: number | SlideId): string[
     case 'bia':
       return [
         DECOR_FILES.trongDongVang.src,
-        DECOR_FILES.rongDo.src,
-        DECOR_FILES.dongSon2.src
+        '/assets/aistudio/_i_n_tho_i_hi_n_th__c_ng_ch_a_Vi_t_Nam_6c422c04.png',
+        '/assets/aistudio/vecteezy_tiktok-logo-png-tikok-icon-transparent-png-tikok-app-logo-png_18930463_aba78f27.png',
+        '/assets/aistudio/vecteezy_youtube-logo-png-youtube-icon-transparent_18930572_bf3e93d7.png',
+        '/assets/aistudio/vecteezy_rectangle-facebook-icon-logo-symbol_56721979_d526ab4a.png',
+        '/assets/chim-lac-vang.png',
+        '/assets/may-vang-1.png',
+        '/assets/may-vang-3.png'
       ];
     case 'thanh-vien':
       return [
@@ -464,6 +469,8 @@ export function getDecorUrlsForSlide(slideIdOrNumber: number | SlideId): string[
       return [DECOR_FILES.dongSon4.src];
     case 'y-nghia':
       return [DECOR_FILES.trongDongVang.src, DECOR_FILES.mau2DaiDuoi.src];
+    case 'video-ket':
+      return [DECOR_FILES.trongDongVang.src];
     case 'ket-thuc':
       return [
         DECOR_FILES.trongDongVang.src,

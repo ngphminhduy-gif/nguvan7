@@ -11,7 +11,8 @@ import {
   X
 } from 'lucide-react';
 import { SlideCanvas } from './SlideCanvas';
-import { OpeningVideoModal } from './OpeningVideoModal';
+import { VideoModal } from './VideoModal';
+import { ExportPptxButton } from './ExportPptxButton';
 import { IMAGE_LAYOUT_PRESETS, SLIDES } from '../content/slides';
 import { compressImageToSharedJpeg } from '../services/imageStorage';
 import { DEFAULT_LIVE_STATE, surveyStore } from '../services/surveyStore';
@@ -828,6 +829,15 @@ export const FullScreenEditorView: React.FC = () => {
             <span>Khôi phục về bản gốc</span>
           </button>
 
+          <ExportPptxButton
+            live={live}
+            overrides={activeOverrides}
+            assets={assets}
+            responses={responses}
+            variant="toolbar"
+            testId="editor-export-pptx-btn"
+          />
+
           <button
             type="button"
             data-testid="editor-done-btn"
@@ -926,8 +936,9 @@ export const FullScreenEditorView: React.FC = () => {
           data-testid="editor-right-inspector"
           className="w-[310px] shrink-0 space-y-3 overflow-y-auto border-l border-[#C8963E]/35 bg-[#FBF8F1] p-3 text-xs"
         >
-          {/* 0. VIDEO MỞ ĐẦU (chỉ hiện trên slide Mở đầu) */}
-          {currentDef.id === 'mo-dau' && (() => {
+          {/* 0. VIDEO (hiện trên slide Mở đầu và Video kết thúc) */}
+          {(currentDef.id === 'mo-dau' || currentDef.id === 'video-ket') && (() => {
+            const isClosingVideo = currentDef.id === 'video-ket';
             const parsed = parseVideoSource(currentDef.videoUrl);
             const hasVideo = parsed.kind !== 'none' || Boolean(currentDef.hasLocalVideo);
             const videoSummary =
@@ -950,7 +961,7 @@ export const FullScreenEditorView: React.FC = () => {
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="font-display flex items-center gap-1.5 text-sm font-extrabold text-[#B3261E]">
                     <Film className="h-4 w-4" />
-                    <span>Video mở đầu</span>
+                    <span>{isClosingVideo ? 'Video kết thúc' : 'Video mở đầu'}</span>
                   </h2>
                   <span
                     className={`rounded px-2 py-0.5 text-[10px] font-bold ${
@@ -1518,8 +1529,8 @@ export const FullScreenEditorView: React.FC = () => {
         </div>
       )}
 
-      {currentDef.id === 'mo-dau' && (
-        <OpeningVideoModal
+      {(currentDef.id === 'mo-dau' || currentDef.id === 'video-ket') && (
+        <VideoModal
           open={videoModalOpen}
           onClose={() => setVideoModalOpen(false)}
           def={currentDef}

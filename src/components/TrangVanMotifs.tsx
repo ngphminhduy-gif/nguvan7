@@ -362,6 +362,7 @@ export const FivePartTracker: React.FC<{
       {parts.map((part) => {
         const isActive = activePart === part;
         const isPast = activePart > part;
+        const useLight = dark || isCover;
         return (
           <div key={part} className="relative flex items-center gap-2.5">
             <div
@@ -369,11 +370,11 @@ export const FivePartTracker: React.FC<{
                 isActive
                   ? 'border-[#B3261E]'
                   : isPast
-                    ? dark
+                    ? useLight
                       ? 'border-[#C8963E] bg-[#C8963E]/60'
                       : 'border-[#2F6F6B] bg-[#2F6F6B]/60'
-                    : dark
-                      ? 'border-[#F6EEDC]/40 bg-transparent'
+                    : useLight
+                      ? 'border-[#F6EEDC]/65 bg-transparent'
                       : 'border-[#1F1A17]/30 bg-transparent'
               }`}
             >
@@ -393,11 +394,11 @@ export const FivePartTracker: React.FC<{
             <span
               className={`text-[24px] font-bold tracking-wide ${
                 isActive
-                  ? dark
+                  ? useLight
                     ? 'text-[#F6EEDC]'
                     : 'text-[#B3261E]'
-                  : dark
-                    ? 'text-[#F6EEDC]/65'
+                  : useLight
+                    ? 'text-[#F6EEDC]/85'
                     : 'text-[#1F1A17]/65'
               }`}
             >

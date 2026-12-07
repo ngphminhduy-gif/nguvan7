@@ -148,7 +148,10 @@ export type SlideId =
   | 'cung-dong-hanh'
   | 'kq-khao-sat-2'
   | 'y-nghia'
+  | 'video-ket'
   | 'ket-thuc';
+
+export type VideoSlotKey = 'mo-dau' | 'video-ket';
 
 export interface SlideCustomImageLayoutConfig {
   slide: number;
@@ -292,7 +295,10 @@ export type PairTransitionEffectId =
   | 'merge-columns'
   | 'return-drum'
   | 'sunrise-drum'
-  | 'fade-through';
+  | 'fade-through'
+  | 'mo-qua'
+  | 'tron-dong-mo'
+  | 'toi-dan-tron-moc';
 
 export interface SlidePairTransitionConfig {
   effect: PairTransitionEffectId;
@@ -411,6 +417,8 @@ export interface SlideOverridePatch {
   hasLocalVideo?: boolean;
   localVideoPoster?: string;
   localVideoMeta?: LocalVideoMeta;
+  autoAdvanceOnEnd?: boolean;
+  skipIfNoVideo?: boolean;
   cards?: SlideCardContent[];
   members?: TeamMemberItem[];
   extraPoints?: string[];
@@ -462,6 +470,8 @@ export interface SlideDefinition {
   hasLocalVideo?: boolean;
   localVideoPoster?: string;
   localVideoMeta?: LocalVideoMeta;
+  autoAdvanceOnEnd?: boolean;
+  skipIfNoVideo?: boolean;
   stepsCount: number;
   stepPreviews: string[];
   transitionType: SlideTransitionKind;

@@ -17,17 +17,16 @@ import type {
 import { SLIDES, SURVEY_COUNT_SCALE_CONFIG, SURVEY_DURATION_MS } from '../content/slides';
 
 export function isSlideHiddenForMode(
-  slide: Pick<SlideDefinition, 'id' | 'hidden' | 'videoUrl' | 'hasLocalVideo'>,
+  slide: Pick<SlideDefinition, 'id' | 'hidden' | 'skipIfNoVideo' | 'videoUrl' | 'hasLocalVideo'>,
   mode: 'present' | 'viewer' | 'edit' = 'present'
 ): boolean {
   if (mode === 'edit') return false;
+  const hasVideo = Boolean(slide.videoUrl?.trim() || slide.hasLocalVideo);
+  if (slide.id === 'video-ket') {
+    return Boolean(slide.skipIfNoVideo) && !hasVideo;
+  }
   if (slide.hidden === true) return true;
-  if (
-    mode === 'viewer' &&
-    slide.id === 'mo-dau' &&
-    !slide.videoUrl?.trim() &&
-    !slide.hasLocalVideo
-  ) {
+  if (mode === 'viewer' && slide.id === 'mo-dau' && !hasVideo) {
     return true;
   }
   return false;
@@ -417,6 +416,9 @@ export function getNextActionPreview(slideNumber: number, currentStep: number, s
   }
   const nextSlide = slidesList[idx + 1];
   if (nextSlide) {
+    if (def.id === 'video-ket' && nextSlide.id === 'ket-thuc') {
+      return 'Bìa kết thúc';
+    }
     return `Chuyển sang Slide ${idx + 2}: ${nextSlide.title}`;
   }
   return 'Đã đến slide cuối cùng của bài thuyết trình.';

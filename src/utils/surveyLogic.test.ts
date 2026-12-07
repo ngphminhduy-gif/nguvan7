@@ -25,6 +25,7 @@ import {
   validateLocalVideoFile,
   validateVideoUrlInput
 } from './videoHelpers';
+import { buildPresentationPptx } from './pptxExport';
 import {
   buildHashShareViewUrl,
   buildHashSurveyUrl,
@@ -232,7 +233,7 @@ test('motion tokens, slide effect config integrity, and full reversible step nav
   assert.equal(getDurationSec('slow', false), 0.7);
   assert.equal(getDurationSec('slow', true), 0.15);
 
-  assert.equal(SLIDES.length, 15);
+  assert.equal(SLIDES.length, 16);
   const intro = SLIDES[0];
   assert.equal(intro.id, 'mo-dau');
   assert.equal(intro.number, 1);
@@ -315,24 +316,66 @@ test('motion tokens, slide effect config integrity, and full reversible step nav
     durationMs: 300,
     label: 'Mờ qua'
   });
+  const skippedClosingSlides = SLIDES.map((s) =>
+    s.id === 'video-ket' ? { ...s, skipIfNoVideo: true } : s
+  );
+  const visibleDefaultPresent = getVisibleSlides(SLIDES, 'present');
+  const visibleSkippedPresent = getVisibleSlides(skippedClosingSlides, 'present');
   assert.equal(getSlidePairTransition('kq-khao-sat-1', 'be-phong').effect, 'open-light');
   assert.equal(getSlidePairTransition('kq-khao-sat-2', 'y-nghia').effect, 'return-drum');
-  assert.equal(getSlidePairTransition('thanh-vien', 'ket-thuc').effect, 'sunrise-drum');
-  assert.equal(getSlidePairTransition('ket-thuc', 'thanh-vien').effect, 'sunrise-drum');
+  assert.deepEqual(getSlidePairTransition('thanh-vien', 'video-ket'), {
+    effect: 'tron-dong-mo',
+    durationMs: 900,
+    label: 'Trống đồng mở'
+  });
+  assert.deepEqual(getSlidePairTransition('video-ket', 'thanh-vien'), {
+    effect: 'tron-dong-mo',
+    durationMs: 900,
+    label: 'Trống đồng mở'
+  });
+  assert.deepEqual(getSlidePairTransition('video-ket', 'ket-thuc'), {
+    effect: 'toi-dan-tron-moc',
+    durationMs: 1300,
+    label: 'Video tối dần – Trống mọc'
+  });
+  assert.deepEqual(getSlidePairTransition('ket-thuc', 'video-ket'), {
+    effect: 'toi-dan-tron-moc',
+    durationMs: 1300,
+    label: 'Video tối dần – Trống mọc'
+  });
+  assert.equal(
+    getSlidePairTransition('thanh-vien', 'ket-thuc', visibleSkippedPresent).effect,
+    'sunrise-drum'
+  );
+  assert.equal(
+    getSlidePairTransition('ket-thuc', 'thanh-vien', visibleSkippedPresent).effect,
+    'sunrise-drum'
+  );
   assert.equal(getSlidePairTransition('mo-dau', 'lien-he').effect, 'fade-through');
 
-  // Visible slides filtering: hidden flag + viewer mode skipping unpopulated mo-dau
-  assert.equal(getVisibleSlides(SLIDES, 'present').length, SLIDES.length);
+  // Visible slides filtering: video-ket is ALWAYS visible by default unless skipIfNoVideo is enabled; unpopulated mo-dau hidden in viewer
+  assert.equal(getVisibleSlides(SLIDES, 'edit').length, SLIDES.length);
+  assert.equal(visibleDefaultPresent.length, SLIDES.length);
+  assert.equal(visibleDefaultPresent.some((s) => s.id === 'video-ket'), true);
+  assert.equal(visibleSkippedPresent.length, SLIDES.length - 1);
+  assert.equal(visibleSkippedPresent.some((s) => s.id === 'video-ket'), false);
+
   const viewerDefault = getVisibleSlides(SLIDES, 'viewer');
   assert.equal(viewerDefault.length, SLIDES.length - 1);
   assert.equal(viewerDefault[0].id, 'bia');
+  assert.equal(viewerDefault.some((s) => s.id === 'video-ket'), true);
 
-  const withIntroVideo = SLIDES.map((s) =>
-    s.id === 'mo-dau' ? { ...s, videoUrl: 'https://cdn.example.com/intro.mp4' } : s
+  const withBothVideos = SLIDES.map((s) =>
+    s.id === 'mo-dau'
+      ? { ...s, videoUrl: 'https://cdn.example.com/intro.mp4' }
+      : s.id === 'video-ket'
+        ? { ...s, skipIfNoVideo: true, videoUrl: '/assets/video-ket.mp4' }
+        : s
   );
-  assert.equal(getVisibleSlides(withIntroVideo, 'viewer').length, SLIDES.length);
+  assert.equal(getVisibleSlides(withBothVideos, 'present').length, SLIDES.length);
+  assert.equal(getVisibleSlides(withBothVideos, 'viewer').length, SLIDES.length);
 
-  const hiddenIntro = withIntroVideo.map((s) =>
+  const hiddenIntro = withBothVideos.map((s) =>
     s.id === 'mo-dau' ? { ...s, hidden: true } : s
   );
   assert.equal(getVisibleSlides(hiddenIntro, 'present').length, SLIDES.length - 1);
@@ -685,13 +728,26 @@ test('opening video helpers parse mp4/project paths/YouTube, enforce size caps, 
   assert.equal(okFile.ok, true);
   assert.equal(okFile.warning, undefined);
 
-  const introBase = SLIDES[0];
-  assert.equal(isSlideHiddenForMode(introBase, 'viewer'), true);
-  assert.equal(isSlideHiddenForMode({ ...introBase, hasLocalVideo: true }, 'viewer'), false);
+  const videoKetBase = SLIDES.find((s) => s.id === 'video-ket')!;
+  assert.equal(videoKetBase.hidden, false);
+  assert.equal(videoKetBase.skipIfNoVideo, false);
+  assert.equal(videoKetBase.autoAdvanceOnEnd, false);
+  assert.equal(isSlideHiddenForMode(videoKetBase, 'edit'), false);
+  assert.equal(isSlideHiddenForMode(videoKetBase, 'present'), false);
+  assert.equal(isSlideHiddenForMode(videoKetBase, 'viewer'), false);
   assert.equal(
-    isSlideHiddenForMode({ ...introBase, hasLocalVideo: true, hidden: true }, 'viewer'),
+    isSlideHiddenForMode({ ...videoKetBase, skipIfNoVideo: true }, 'present'),
     true
   );
+  assert.equal(
+    isSlideHiddenForMode({ ...videoKetBase, skipIfNoVideo: true }, 'viewer'),
+    true
+  );
+  assert.equal(
+    isSlideHiddenForMode({ ...videoKetBase, skipIfNoVideo: true, hasLocalVideo: true }, 'present'),
+    false
+  );
+  assert.equal(getNextActionPreview(videoKetBase.number, 0, SLIDES), 'Bìa kết thúc');
 
   const sanitizedVideo = sanitizePresentationOverrides({
     version: 1,
@@ -712,6 +768,12 @@ test('opening video helpers parse mp4/project paths/YouTube, enforce size caps, 
       2: {
         videoFit: 'stretch' as unknown as 'contain',
         localVideoPoster: 'javascript:alert(1)'
+      },
+      [videoKetBase.number]: {
+        hidden: false,
+        skipIfNoVideo: true,
+        videoUrl: '/assets/video-ket.mp4',
+        autoAdvanceOnEnd: true
       }
     }
   });
@@ -726,16 +788,21 @@ test('opening video helpers parse mp4/project paths/YouTube, enforce size caps, 
   assert.equal(sanitizedVideo.slides[1]?.localVideoMeta?.durationSec, 36.4);
   assert.equal(sanitizedVideo.slides[2]?.videoFit, undefined);
   assert.equal(sanitizedVideo.slides[2]?.localVideoPoster, undefined);
+  assert.equal(sanitizedVideo.slides[videoKetBase.number]?.autoAdvanceOnEnd, true);
+  assert.equal(sanitizedVideo.slides[videoKetBase.number]?.hidden, false);
+  assert.equal(sanitizedVideo.slides[videoKetBase.number]?.skipIfNoVideo, true);
 });
 
-test('thanh-vien slide sits immediately before ket-thuc, exports 5 two-person groups (10 members), supports auto & step modes', () => {
+test('thanh-vien -> video-ket -> ket-thuc order, 5 two-person groups (10 members), auto & step modes', () => {
   const tvIdx = SLIDES.findIndex((s) => s.id === 'thanh-vien');
+  const videoKetIdx = SLIDES.findIndex((s) => s.id === 'video-ket');
   const ketThucIdx = SLIDES.findIndex((s) => s.id === 'ket-thuc');
   assert.equal(ketThucIdx, SLIDES.length - 1);
-  assert.equal(tvIdx, ketThucIdx - 1);
+  assert.equal(videoKetIdx, ketThucIdx - 1);
+  assert.equal(tvIdx, videoKetIdx - 1);
 
   const tvSlide = SLIDES[tvIdx];
-  assert.equal(tvSlide.number, SLIDES.length - 1);
+  assert.equal(tvSlide.number, SLIDES.length - 2);
   assert.equal(tvSlide.speakerNotes, '(Giới thiệu thành viên và vai trò trong nhóm)');
   assert.equal(members.length, 5);
   assert.equal(members.reduce((sum, g) => sum + g.people.length, 0), 10);
@@ -782,6 +849,72 @@ test('thanh-vien slide sits immediately before ket-thuc, exports 5 two-person gr
     assert.ok(ALLOWED_ASSET_SLOTS.includes(`slide_member_${i}` as (typeof ALLOWED_ASSET_SLOTS)[number]));
   }
 });
+
+test('buildPresentationPptx generates a valid OOXML .pptx buffer matching visible slides, QR code, images, and survey data', async () => {
+  const TINY_PNG_DATA_URL =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+  const r1Fake = generateRehearsalResponses(1, 8, 1000);
+  const r2Fake = generateRehearsalResponses(2, 8, 2000);
+  const expectedVisibleCount = getVisibleSlides(SLIDES, 'present').length;
+  const { pptx, slideCount, fileName } = await buildPresentationPptx({
+    live: {
+      publicUrl: 'https://nguvan12.example.com',
+      groupName: 'Nhóm 1 · 12A1',
+      classSize: 40,
+      rehearsalMode: true
+    },
+    responses: [...r1Fake, ...r2Fake],
+    assets: {
+      slide1_hero: { slotId: 'slide1_hero', dataUrl: TINY_PNG_DATA_URL, caption: 'Nguồn test', updatedAt: 1 },
+      slide9_main: { slotId: 'slide9_main', dataUrl: TINY_PNG_DATA_URL, caption: '', updatedAt: 2 },
+      slide_member_1: { slotId: 'slide_member_1', dataUrl: TINY_PNG_DATA_URL, caption: '', updatedAt: 3 }
+    }
+  });
+
+  assert.equal(slideCount, expectedVisibleCount);
+  assert.ok(fileName.endsWith('.pptx'));
+
+  const output = await pptx.write({ outputType: 'uint8array' });
+  const bytes = output instanceof Uint8Array ? output : new Uint8Array(output as ArrayBuffer);
+  // Valid ZIP signature "PK\x03\x04"
+  assert.equal(bytes[0], 0x50);
+  assert.equal(bytes[1], 0x4b);
+  assert.equal(bytes[2], 0x03);
+  assert.equal(bytes[3], 0x04);
+  assert.ok(bytes.byteLength > 10_000);
+
+  // Verify OOXML slide entries appear in the central directory
+  const rawAscii = Buffer.from(bytes).toString('latin1');
+  for (let i = 1; i <= expectedVisibleCount; i++) {
+    assert.ok(rawAscii.includes(`ppt/slides/slide${i}.xml`), `Missing ppt/slides/slide${i}.xml`);
+  }
+
+  // Enabling skipIfNoVideo on empty video-ket exports SLIDES.length - 1 slides; populating it exports all SLIDES.length slides
+  const videoKetNum = SLIDES.find((s) => s.id === 'video-ket')!.number;
+  const skippedEmptyVideo = await buildPresentationPptx({
+    overrides: {
+      version: 1,
+      updatedAtMs: 1,
+      slides: {
+        [videoKetNum]: { skipIfNoVideo: true }
+      }
+    }
+  });
+  assert.equal(skippedEmptyVideo.slideCount, SLIDES.length - 1);
+
+  const withClosingVideo = await buildPresentationPptx({
+    overrides: {
+      version: 1,
+      updatedAtMs: 1,
+      slides: {
+        [videoKetNum]: { hidden: false, videoUrl: '/assets/video-ket.mp4' }
+      }
+    }
+  });
+  assert.equal(withClosingVideo.slideCount, SLIDES.length);
+});
+
 
 
 

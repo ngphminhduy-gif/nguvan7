@@ -31,7 +31,8 @@ import {
   getTotalMembersCount,
   members as defaultMembers
 } from '../content/slides';
-import { OpeningVideoModal } from './OpeningVideoModal';
+import { VideoModal } from './VideoModal';
+import { ExportPptxButton } from './ExportPptxButton';
 import { compressImageToSharedJpeg } from '../services/imageStorage';
 import { surveyStore } from '../services/surveyStore';
 import { formatSecondsClock } from '../utils/presentationHelpers';
@@ -53,7 +54,8 @@ import type {
   LivePresentationState,
   PresentationOverrides,
   SharedAssetSlotId,
-  SlideOverridePatch
+  SlideOverridePatch,
+  SurveyResponseDoc
 } from '../types/survey';
 
 export type ToolsTabId = 'survey' | 'qr' | 'images' | 'rehearsal' | 'settings';
@@ -64,6 +66,7 @@ interface ToolsDrawerProps {
   live: LivePresentationState;
   overrides?: PresentationOverrides;
   assets: Partial<Record<SharedAssetSlotId, ImageAssetRecord>>;
+  responses?: SurveyResponseDoc[];
   r1RealCount: number;
   r1FakeCount: number;
   projectorConnected?: boolean;
@@ -89,6 +92,7 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
   live,
   overrides = EMPTY_OVERRIDES,
   assets,
+  responses = [],
   r1RealCount,
   r1FakeCount,
   projectorConnected = false,
@@ -108,7 +112,7 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
   onChangePin
 }) => {
   const [activeTab, setActiveTab] = useState<ToolsTabId>('survey');
-  const [videoModalOpen, setVideoModalOpen] = useState(false);
+  const [videoModalSlideId, setVideoModalSlideId] = useState<'mo-dau' | 'video-ket' | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [confirmClearResults, setConfirmClearResults] = useState(false);
   const [confirmClearFake, setConfirmClearFake] = useState(false);
@@ -722,19 +726,28 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
           )}
 
           {activeTab === 'images' && (() => {
-            const baseIntro = SLIDES[0];
+            const baseIntro = SLIDES.find((s) => s.id === 'mo-dau') ?? SLIDES[0];
             const introDef = mergeSlideWithOverride(baseIntro, overrides.slides?.[baseIntro.number]);
             const parsedIntroVideo = parseVideoSource(introDef.videoUrl);
             const hasIntroVideo =
               parsedIntroVideo.kind !== 'none' || Boolean(introDef.hasLocalVideo);
+
+            const baseOutroVideo = SLIDES.find((s) => s.id === 'video-ket');
+            const outroDef = baseOutroVideo
+              ? mergeSlideWithOverride(baseOutroVideo, overrides.slides?.[baseOutroVideo.number])
+              : null;
+            const parsedOutroVideo = outroDef ? parseVideoSource(outroDef.videoUrl) : { kind: 'none' as const };
+            const hasOutroVideo = Boolean(
+              outroDef && (parsedOutroVideo.kind !== 'none' || outroDef.hasLocalVideo)
+            );
             return (
             <div className="space-y-4">
-              <section className="space-y-2.5 rounded-2xl border border-[#C8963E]/45 bg-[#FBF8F1] p-4">
+              <section className="space-y-3 rounded-2xl border border-[#C8963E]/45 bg-[#FBF8F1] p-4">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <h3 className="flex items-center gap-1.5 text-sm font-bold text-[#B3261E]">
                       <Film className="h-4 w-4 shrink-0" />
-                      <span>Video mở đầu (Slide 1)</span>
+                      <span>Video mở đầu (Slide {baseIntro.number})</span>
                     </h3>
                     <p className="mt-0.5 truncate text-xs text-[#1F1A17]/70">
                       {parsedIntroVideo.kind === 'youtube'
@@ -749,12 +762,42 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
                   <button
                     type="button"
                     data-testid="drawer-open-video-btn"
-                    onClick={() => setVideoModalOpen(true)}
+                    onClick={() => setVideoModalSlideId('mo-dau')}
                     className="min-h-[40px] shrink-0 rounded-xl bg-[#2F6F6B] px-3.5 text-xs font-bold text-white hover:bg-[#245956]"
                   >
                     {hasIntroVideo ? 'Đổi / chỉnh Video' : 'Gắn Video'}
                   </button>
                 </div>
+
+                {baseOutroVideo && outroDef && (
+                  <div className="flex items-center justify-between gap-2 border-t border-[#C8963E]/25 pt-3">
+                    <div className="min-w-0">
+                      <h3 className="flex items-center gap-1.5 text-sm font-bold text-[#B3261E]">
+                        <Film className="h-4 w-4 shrink-0" />
+                        <span>Video kết thúc (Slide {baseOutroVideo.number})</span>
+                      </h3>
+                      <p className="mt-0.5 truncate text-xs text-[#1F1A17]/70">
+                        {parsedOutroVideo.kind === 'youtube'
+                          ? `YouTube (${parsedOutroVideo.youtubeId})`
+                          : parsedOutroVideo.kind === 'url'
+                            ? parsedOutroVideo.src
+                            : outroDef.hasLocalVideo
+                              ? `${outroDef.localVideoMeta?.fileName ?? 'Video từ máy này'} (${formatFileSize(outroDef.localVideoMeta?.sizeBytes ?? 0)})`
+                              : outroDef.skipIfNoVideo
+                                ? 'Chưa gắn video (đang bật bỏ qua khi chiếu)'
+                                : 'Chưa gắn video (hiện khung chờ nền đen)'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="drawer-open-closing-video-btn"
+                      onClick={() => setVideoModalSlideId('video-ket')}
+                      className="min-h-[40px] shrink-0 rounded-xl bg-[#2F6F6B] px-3.5 text-xs font-bold text-white hover:bg-[#245956]"
+                    >
+                      {hasOutroVideo ? 'Đổi / chỉnh Video' : 'Gắn Video'}
+                    </button>
+                  </div>
+                )}
               </section>
 
             <section className="space-y-3 rounded-2xl border border-[#C8963E]/35 bg-[#FBF8F1] p-4">
@@ -1410,31 +1453,49 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
                 </form>
                 {pinSavedMsg && <p className="text-xs font-semibold text-[#2F6F6B]">{pinSavedMsg}</p>}
               </section>
+
+              <section className="space-y-3 rounded-2xl border border-[#C8963E]/35 bg-[#FBF8F1] p-4">
+                <div>
+                  <h3 className="text-sm font-bold text-[#1F1A17]">Xuất bài thuyết trình (.pptx)</h3>
+                  <p className="mt-0.5 text-xs text-[#1F1A17]/65">
+                    Xuất toàn bộ slide kèm chữ đã chỉnh sửa, ảnh minh họa, ảnh thành viên, mã QR và số liệu khảo sát hiện tại ra file PowerPoint 16:9.
+                  </p>
+                </div>
+                <ExportPptxButton
+                  live={live}
+                  overrides={overrides}
+                  assets={assets}
+                  responses={responses}
+                  variant="drawer"
+                  label="Tải về file PowerPoint (.pptx)"
+                  testId="drawer-export-pptx-btn"
+                />
+              </section>
             </>
           )}
         </div>
       </aside>
 
-      {videoModalOpen && (() => {
-        const baseIntro = SLIDES[0];
-        const introDef = mergeSlideWithOverride(baseIntro, overrides.slides?.[baseIntro.number]);
-        const handleSaveIntroVideo = (patch: Partial<SlideOverridePatch>) => {
-          const existing = overrides.slides?.[baseIntro.number] ?? {};
+      {videoModalSlideId && (() => {
+        const baseTarget = SLIDES.find((s) => s.id === videoModalSlideId) ?? SLIDES[0];
+        const targetDef = mergeSlideWithOverride(baseTarget, overrides.slides?.[baseTarget.number]);
+        const handleSaveTargetVideo = (patch: Partial<SlideOverridePatch>) => {
+          const existing = overrides.slides?.[baseTarget.number] ?? {};
           void surveyStore.saveOverrides({
             ...overrides,
             slides: {
               ...overrides.slides,
-              [baseIntro.number]: { ...existing, ...patch }
+              [baseTarget.number]: { ...existing, ...patch }
             },
             updatedAtMs: Date.now()
           });
         };
         return (
-          <OpeningVideoModal
-            open={videoModalOpen}
-            onClose={() => setVideoModalOpen(false)}
-            def={introDef}
-            onSavePatch={handleSaveIntroVideo}
+          <VideoModal
+            open={Boolean(videoModalSlideId)}
+            onClose={() => setVideoModalSlideId(null)}
+            def={targetDef}
+            onSavePatch={handleSaveTargetVideo}
           />
         );
       })()}

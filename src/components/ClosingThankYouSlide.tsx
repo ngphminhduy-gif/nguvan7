@@ -808,6 +808,7 @@ interface ClosingThankYouSlideProps {
   isEditing: boolean;
   prefersReducedMotion: boolean;
   isSlideDisabled: boolean;
+  entranceDelayMs?: number;
   titleMaxLen: number;
   subtitleMaxLen: number;
   bottomLineMaxLen: number;
@@ -856,6 +857,7 @@ export const ClosingThankYouSlide: React.FC<ClosingThankYouSlideProps> = ({
   isEditing,
   prefersReducedMotion,
   isSlideDisabled,
+  entranceDelayMs = 0,
   titleMaxLen,
   subtitleMaxLen,
   bottomLineMaxLen,
@@ -945,6 +947,7 @@ export const ClosingThankYouSlide: React.FC<ClosingThankYouSlideProps> = ({
     return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
 
+  const mountReplaySeqRef = useRef<number>(replaySeq);
   const lastReplaySeqRef = useRef<number>(replaySeq);
   useEffect(() => {
     if (replaySeq !== lastReplaySeqRef.current) {
@@ -984,9 +987,14 @@ export const ClosingThankYouSlide: React.FC<ClosingThankYouSlideProps> = ({
       return;
     }
     setSceneEntered(false);
+    const delay = replaySeq === mountReplaySeqRef.current ? Math.max(0, entranceDelayMs) : 0;
+    if (delay > 0) {
+      const timer = window.setTimeout(() => setSceneEntered(true), delay);
+      return () => window.clearTimeout(timer);
+    }
     const raf = window.requestAnimationFrame(() => setSceneEntered(true));
     return () => window.cancelAnimationFrame(raf);
-  }, [isSlideDisabled, isEditing, viewerStaticPreview, isViewerShare, replaySeq]);
+  }, [isSlideDisabled, isEditing, viewerStaticPreview, isViewerShare, replaySeq, entranceDelayMs]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1431,8 +1439,9 @@ export const ClosingThankYouSlide: React.FC<ClosingThankYouSlideProps> = ({
     let triggeredAfterLine1 = false;
 
     let rafId = 0;
+    let delayTimerId = 0;
     let cancelled = false;
-    const startMs = performance.now();
+    let startMs = performance.now();
     let prevNow = startMs;
 
     const spawnSpark = (x: number, y: number, elapsedMs: number) => {
@@ -1685,9 +1694,21 @@ export const ClosingThankYouSlide: React.FC<ClosingThankYouSlideProps> = ({
       }
     };
 
-    rafId = window.requestAnimationFrame(frame);
+    const mountDelay =
+      replaySeq === mountReplaySeqRef.current ? Math.max(0, entranceDelayMs) : 0;
+    if (mountDelay > 0) {
+      delayTimerId = window.setTimeout(() => {
+        if (cancelled) return;
+        startMs = performance.now();
+        prevNow = startMs;
+        rafId = window.requestAnimationFrame(frame);
+      }, mountDelay);
+    } else {
+      rafId = window.requestAnimationFrame(frame);
+    }
     return () => {
       cancelled = true;
+      if (delayTimerId) window.clearTimeout(delayTimerId);
       window.cancelAnimationFrame(rafId);
     };
   }, [
@@ -1697,7 +1718,8 @@ export const ClosingThankYouSlide: React.FC<ClosingThankYouSlideProps> = ({
     measureOnceInStageCoords,
     setLineRevealStyle,
     applyCompletedVisualState,
-    replaySeq
+    replaySeq,
+    entranceDelayMs
   ]);
 
   const drumPlayState: 'running' | 'paused' =

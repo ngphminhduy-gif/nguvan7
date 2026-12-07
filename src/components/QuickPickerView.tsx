@@ -8,6 +8,7 @@ import {
   SpinningBronzeDrum,
   WaterWaveFooter
 } from './TrangVanMotifs';
+import { ExportPptxButton } from './ExportPptxButton';
 
 export const QuickPickerView: React.FC = () => {
   return (
@@ -93,6 +94,14 @@ export const QuickPickerView: React.FC = () => {
               </p>
             </div>
           </a>
+        </div>
+
+        <div className="flex justify-center pt-1">
+          <ExportPptxButton
+            variant="picker"
+            label="Xuất file PowerPoint (.pptx)"
+            testId="picker-export-pptx-btn"
+          />
         </div>
       </main>
     </div>
